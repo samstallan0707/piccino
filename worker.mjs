@@ -1,25 +1,62 @@
-// Backend entry point. No personal data is accessible until authentication is implemented.
+import { createClerkClient } from '@clerk/backend';
+
+const origin = 'https://piccino.co.uk';
 function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }
-  });
+  return new Response(JSON.stringify(body), {status, headers: {
+    'Content-Type':'application/json; charset=utf-8', 'Cache-Control':'private, no-store, max-age=0', 'X-Content-Type-Options':'nosniff'
+  }});
+}
+function clerkConfig(env) {
+  const key=env.CLERK_PUBLISHABLE_KEY;
+  if(typeof key!=='string'||!key.startsWith('pk_test_')||typeof env.CLERK_SECRET_KEY!=='string'||!env.CLERK_SECRET_KEY.startsWith('sk_test_')) return null;
+  try {
+    const decoded=atob(key.slice(8));
+    if(!decoded.endsWith('$'))return null;
+    const host=decoded.slice(0,-1);
+    if(!/^[a-z0-9-]+\.clerk\.accounts\.dev$/.test(host))return null;
+    return {key,host,issuer:'https://'+host};
+  } catch {return null}
+}
+async function account(request, env) {
+  if(request.method!=='POST')return json({error:'Method not allowed'},405);
+  if(request.headers.get('Origin')!==origin)return json({error:'Forbidden'},403);
+  if(!/^Bearer [A-Za-z0-9._-]{1,8192}$/.test(request.headers.get('Authorization')||''))return json({error:'Sign in required'},401);
+  const config=clerkConfig(env);
+  if(!config)return json({error:'Account preview unavailable'},503);
+  let auth;
+  try {
+    const clerk=createClerkClient({publishableKey:config.key,secretKey:env.CLERK_SECRET_KEY});
+    const state=await clerk.authenticateRequest(request,{authorizedParties:[origin],acceptsToken:'session_token'});
+    if(!state.isAuthenticated)return json({error:'Sign in required'},401);
+    auth=state.toAuth();
+    if(!auth?.userId||!auth?.sessionId||auth.sessionClaims?.iss!==config.issuer||auth.sessionClaims?.azp!==origin)return json({error:'Sign in required'},401);
+  } catch {return json({error:'Authentication could not be verified'},401)}
+  try {
+    // Never accept a caller-supplied user ID or store a password or session token.
+    await env.DB.prepare('INSERT INTO users (id, auth_issuer, auth_subject) VALUES (?, ?, ?) ON CONFLICT(auth_issuer, auth_subject) DO NOTHING').bind(crypto.randomUUID(),config.issuer,auth.userId).run();
+    const record=await env.DB.prepare('SELECT id FROM users WHERE auth_issuer = ? AND auth_subject = ?').bind(config.issuer,auth.userId).first();
+    if(!record?.id)return json({error:'Account unavailable'},503);
+    return json({status:'ok',account:'connected'});
+  } catch {return json({error:'Account database unavailable'},503)}
 }
 
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
-    if (path === "/api/health") {
-      if (request.method !== "GET") return json({error:"Method not allowed"}, 405);
+    if (path === '/api/health') {
+      if (request.method !== 'GET') return json({error:'Method not allowed'},405);
       try {
-        const result = await env.DB.prepare("SELECT 1 AS ok").first();
-        if (result?.ok !== 1) return json({status:"unavailable",database:"unavailable"}, 503);
-        return json({status:"ok",database:"connected"});
-      } catch {
-        return json({status:"unavailable",database:"unavailable"}, 503);
-      }
+        const result = await env.DB.prepare('SELECT 1 AS ok').first();
+        return result?.ok === 1 ? json({status:'ok',database:'connected'}) : json({status:'unavailable',database:'unavailable'},503);
+      } catch { return json({status:'unavailable',database:'unavailable'},503) }
     }
-    if (path === "/api" || path.startsWith("/api/")) return json({error:"Not found"}, 404);
+    if(path==='/api/auth-config'){
+      if(request.method!=='GET')return json({error:'Method not allowed'},405);
+      const config=clerkConfig(env);
+      return config?json({publishableKey:config.key,frontendHost:config.host,mode:'test'}):json({error:'Account preview unavailable'},503);
+    }
+    if(path==='/api/account')return account(request,env);
+    if(path==='/api'||path.startsWith('/api/'))return json({error:'Not found'},404);
     return env.ASSETS.fetch(request);
   }
 };
