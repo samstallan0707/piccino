@@ -16,3 +16,13 @@ html,body{overflow-x:clip}
 .vote.swipe-active .bubble{transform:scale(1.14);box-shadow:0 0 0 3px currentColor}
 .vote:disabled.swipe-active{opacity:1}
 @media(prefers-reduced-motion:reduce){.swipe-stage .namecard,.vote .bubble{transition:none}.vote.swipe-active .bubble{transform:none}}
+
+/* Pregnancy module */
+.preg-home{display:flex;align-items:center;gap:14px;background:linear-gradient(125deg,#ffe5db,#fff2df);padding:16px}
+.preg-home-art{flex:none;font-size:39px;width:64px;height:64px;background:#fffaf5;border-radius:22px;display:grid;place-items:center}
+.preg-home-copy{flex:1;min-width:0}.preg-home h2{font-size:20px;margin:3px 0}.preg-kicker{font-size:11px;letter-spacing:1.2px;font-weight:900;color:#995343}.preg-chevron{font-size:30px;color:#995343}
+.preg-banner{background:linear-gradient(145deg,#ffe1d7,#ffeeda);border:1px solid #f6d9cd;padding:24px;border-radius:24px;text-align:center;gap:10px}
+.preg-banner h2{font-size:30px}.preg-banner p{color:#775246}.preg-progress{height:12px;background:#fffaf3;border-radius:999px;overflow:hidden}.preg-progress span{height:100%;display:block;background:#cf6c59;border-radius:999px}
+.preg-size{text-align:center;background:linear-gradient(155deg,#fff1e9,#eef5e8);border-radius:22px;padding:24px 12px;gap:5px}
+.preg-size h2{font-size:29px}.preg-fruit{font-size:85px;line-height:1.2;display:block;margin:10px auto}.preg-length{display:grid;gap:3px;padding-top:12px}.preg-length strong{font-size:26px}.preg-length small{color:var(--muted);font-size:12px}
+.preg-arrow{font-size:24px;padding:4px 14px;min-height:44px}.preg-week-select{text-align:center;flex:1}.preg-week-select select{text-align:center}.preg-clear{color:var(--dark-coral);background:transparent;text-align:left;padding:8px 0;font-size:13px}.preg-source{font-size:14px;text-decoration:underline;color:var(--dark-coral)}
