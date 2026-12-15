@@ -1,0 +1,9 @@
+{
+  "name": "piccino",
+  "private": true,
+  "version": "0.0.7",
+  "type": "module",
+  "dependencies": {
+    "@clerk/backend": "3.39.0"
+  }
+}
