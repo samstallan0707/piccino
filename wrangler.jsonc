@@ -1,0 +1,31 @@
+{
+  "name": "piccino",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "piccino.co.uk",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": [
+      "/api",
+      "/api/*"
+    ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "piccino-db",
+      "database_id": "44b47a3a-c6d6-4906-ac87-003a175cdf30"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}
