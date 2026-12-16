@@ -45,12 +45,14 @@ async function refreshPartner(force=false){
 }
 async function mutatePartner(action,extra={}){
   if(!cloudReady()||partnerBusy){toast('Please wait for the current connection check.');return}
+  const id=cloudIdentity,g=cloudGeneration;
   if(['invite','accept'].includes(action)){
     if(cloudBusy){toast('Finish saving your profile before continuing.');return}
     if(cloudDirty)await flushCloud();
-    if(cloudDirty||!cloudReady()){toast('Save your private profile before linking.');return}
+    if(!activeCloud(g,id))return;
+    if(cloudDirty||!cloudReady()||partnerBusy){toast('Save your private profile before linking.');return}
   }
-  const id=cloudIdentity,g=cloudGeneration;partnerBusy=true;
+  partnerBusy=true;
   try{
     const result=await window.PiccinoAuth.request(id,{action,...(linked()?{connectionId:partnerState.connectionId}:{}),...extra},'partner');
     if(!activeCloud(g,id))return;
