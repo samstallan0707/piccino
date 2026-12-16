@@ -1,1 +1,12 @@
-const CACHE='piccino-shell-v6';const ASSETS=['./','./index.html','./style.css','./app.js','./names.js','./manifest.webmanifest','./icon.svg'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('piccino-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;e.respondWith(fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{});}return r;}).catch(()=>caches.match(e.request).then(r=>r||(e.request.mode==='navigate'?caches.match('./index.html'):Response.error()))));});
+const CACHE='piccino-shell-v7';
+const ASSETS=['./','./index.html','./style.css','./app.js','./names.js','./manifest.webmanifest','./icon.svg'];
+const allowed=new Set(ASSETS.map(path=>new URL(path,self.registration.scope).href));
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('piccino-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET'||!allowed.has(e.request.url))return;
+  e.respondWith(fetch(e.request).then(r=>{
+    if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{});}
+    return r;
+  }).catch(()=>caches.match(e.request).then(r=>r||Response.error())));
+});

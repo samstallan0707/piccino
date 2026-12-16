@@ -65,3 +65,6 @@ nav a span{padding:3px 10px}
 .hero svg path[fill="#f27f6b"],.welcome-art svg path[fill="#f27f6b"]{fill:var(--accent-mid)}
 .rainbow path:nth-child(1){stroke:var(--accent-mid)}.rainbow path:nth-child(3){stroke:var(--accent-light)}
 @media(max-width:360px){.theme-choice{gap:5px}.theme-swatch{width:20px;height:20px}nav a span{padding:3px 7px}}
+
+/* Explicit hidden state for account controls. */
+[hidden]{display:none!important}
