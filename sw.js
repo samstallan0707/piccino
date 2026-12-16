@@ -1,5 +1,5 @@
-const CACHE='piccino-shell-v8-1';
-const ASSETS=['./','./index.html','./style.css','./app.js','./auth-client.js','./names.js','./manifest.webmanifest','./icon.svg'];
+const CACHE='piccino-shell-v9';
+const ASSETS=['./','./index.html','./style.css','./app.js','./auth-client.js','./partner-ui.js','./names.js','./manifest.webmanifest','./icon.svg'];
 const allowed=new Set(ASSETS.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('piccino-shell-')&&k!==CACHE).map(k=>caches.delete(k))))));
