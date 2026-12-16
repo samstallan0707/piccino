@@ -28,14 +28,14 @@ window.PiccinoAuth=(function(){
   }
   function session(){return clerk?.user&&clerk?.session?{userId:clerk.user.id,sessionId:clerk.session.id}:null}
   function same(identity){const s=session();return !!s&&s.userId===identity?.userId&&s.sessionId===identity?.sessionId}
-  async function request(identity,body){
+  async function request(identity,body,endpoint='workspace'){
     if(!same(identity))throw Error('Session changed');
     const token=await clerk.session.getToken();
     if(!token||!same(identity))throw Error('Session changed');
-    const response=await fetch('/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});
+    const response=await fetch(endpoint==='partner'?'/api/partner':'/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});
     const data=await response.json();
     if(!same(identity))throw Error('Session changed');
-    if(!response.ok){const error=Error('Cloud request failed');error.status=response.status;throw error}
+    if(!response.ok){const error=Error('Cloud request failed');error.status=response.status;error.detail=typeof data.error==='string'?data.error:'';throw error}
     return data;
   }
   const returnUrl=()=>location.origin+'/#home';
