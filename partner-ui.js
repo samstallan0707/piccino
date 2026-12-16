@@ -25,7 +25,7 @@ function partnerMatches(){
   const matches=visibleMatches();
   return '<div class="stack">'+title('Your matches','Find names you both love.')+[['love','♥','Mutual loves'],['match','♡','Matches'],['potential','?','Potential matches']].map(([k,s,t])=>{const rows=matches.filter(m=>m.category===k);return '<section class="panel stack"><h3>'+s+' '+t+' · '+rows.length+'</h3>'+(rows.length?rows.map(m=>'<div class="listitem"><div class="details"><b>'+esc(matchName(m))+'</b><div class="sub">You: '+esc(labels[m.you])+' · Partner: '+esc(labels[m.partner])+'</div></div>'+shareButton(matchName(m),matchGender(m))+'</div>').join(''):'<p class="sub">No names in this category yet.</p>')+'</section>'}).join('')+'<a class="primary" href="#shared-shortlist">Our shared shortlist</a><p class="sub">Matches update automatically while you are connected.</p></div>';
 }
-function partnerSafeRender(){const active=document.activeElement;return !(main.contains(active)&&/^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName))&&!document.querySelector('.namecard.dragging,.namecard.leaving')}
+function partnerSafeRender(){const active=document.activeElement;return !document.querySelector('#partner-baby[data-dirty="true"],#partner-invite[data-dirty="true"],#partner-accept[data-dirty="true"],#partner-shortlist-add[data-dirty="true"]')&&!(main.contains(active)&&/^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName))&&!document.querySelector('.namecard.dragging,.namecard.leaving')}
 function applyPartner(res,force=false){
   if(!res||typeof res.connected!=='boolean'||res.connected&&(!res.connectionId||!res.baby||!Number.isSafeInteger(res.babyRevision)||!Array.isArray(res.matches)||!Array.isArray(res.shortlist)))throw Error('Invalid partner response');
   const previous=partnerState,changed=JSON.stringify(previous)!==JSON.stringify(res);
@@ -62,6 +62,7 @@ async function mutatePartner(action,extra={}){
   }catch(e){if(activeCloud(g,id)){toast(e.status===503?'Partner service unavailable.':e.detail||'Could not complete the partner request.');if(e.status===409||e.status===403){partnerBusy=false;await refreshPartner(true)}}}
   finally{if(activeCloud(g,id))partnerBusy=false}
 }
+document.addEventListener('input',e=>{const f=e.target.form;if(f&&['partner-baby','partner-invite','partner-accept','partner-shortlist-add'].includes(f.id))f.dataset.dirty='true'});
 document.addEventListener('submit',e=>{
   const f=e.target;if(!['partner-invite','partner-accept','partner-baby','partner-shortlist-add'].includes(f.id))return;
   e.preventDefault();const d=Object.fromEntries(new FormData(f));
@@ -78,6 +79,7 @@ document.addEventListener('click',async e=>{
   else if(a==='shortlist-add')mutatePartner(a,{name:b.dataset.name,gender:b.dataset.gender});
   else if(a==='shortlist-remove')mutatePartner(a,{key:b.dataset.key});
 });
+window.addEventListener('hashchange',()=>refreshPartner());
 window.addEventListener('focus',()=>refreshPartner());
 window.addEventListener('online',()=>refreshPartner());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPartner()});
