@@ -1,4 +1,4 @@
-const CACHE='piccino-shell-v8';
+const CACHE='piccino-shell-v8-1';
 const ASSETS=['./','./index.html','./style.css','./app.js','./auth-client.js','./names.js','./manifest.webmanifest','./icon.svg'];
 const allowed=new Set(ASSETS.map(path=>new URL(path,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS))));
