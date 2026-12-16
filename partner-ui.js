@@ -1,0 +1,82 @@
+// Family data is a separate server-authorised projection, never saved into the private workspace.
+function linked(){return partnerState?.connected===true}
+function babyDetails(){return linked()?partnerState.baby:{nickname:state.profile.nickname,surname:state.profile.surname,babySex:state.profile.babySex,firstBaby:state.profile.firstBaby,pregnancyDue:state.pregnancyDue}}
+function partnerLabel(){return linked()?'Partner connected':partnerState?.invitation?'Invitation pending':'Connect your partner'}
+function partnerLink(){return '<a class="secondary" href="#partner">'+partnerLabel()+' →</a>'}
+function matchName(m){return seedById.get('seed:'+m.key)?.name||m.name}
+function matchGender(m){return seedById.get('seed:'+m.key)?.gender||m.gender}
+function visibleMatches(){return (partnerState?.matches||[]).filter(m=>!matchGender(m)||allowedGender(matchGender(m)))}
+function shareButton(name,gender){return linked()&&['Girl','Boy','Unisex'].includes(gender)?'<button type="button" class="secondary" data-partner-action="shortlist-add" data-name="'+esc(name)+'" data-gender="'+esc(gender)+'">Share ☆</button>':''}
+function sharedBabyFields(b){const max=new Date((civilDay(localDateString())+280)*PREG_DAY).toISOString().slice(0,10);return '<label class="field">Baby nickname<input name="nickname" maxlength="60" value="'+esc(b.nickname)+'"></label><label class="field">Baby’s surname<input name="surname" maxlength="60" value="'+esc(b.surname)+'"></label><label class="field">Baby’s sex<select name="babySex">'+sexes.map(x=>opt(x,x,b.babySex)).join('')+'</select></label><label class="field">Estimated due date<input name="pregnancyDue" type="date" max="'+max+'" value="'+esc(b.pregnancyDue)+'"></label><label class="field">First baby?<select name="firstBaby">'+['','Yes','No'].map(x=>opt(x,x||'Prefer not to say',b.firstBaby)).join('')+'</select></label>'}
+function partnerView(){
+  const intro='<p class="sub">One partner per account in this test release. Only matched ratings, shared baby details and the shared shortlist are visible to both parents. Your unmatched votes and personal shortlist stay private.</p>';
+  if(!cloudReady())return '<div class="stack">'+title('Partner connection','Two accounts, one journey.')+'<a class="primary" href="#account">Sign in to connect</a>'+intro+'</div>';
+  if(linked())return '<div class="stack">'+title('Our baby','You and your partner are connected.')+'<section class="panel stack"><h2>Shared baby profile</h2><p class="sub">Both parents can edit these details. Your previous private baby details are retained separately.</p><form id="partner-baby" class="stack" data-connection="'+esc(partnerState.connectionId)+'" data-revision="'+partnerState.babyRevision+'">'+sharedBabyFields(partnerState.baby)+'<button class="primary">Update shared baby profile</button></form></section><a class="primary" href="#matches">View our matches</a><a class="secondary" href="#shared-shortlist">Our shared shortlist</a>'+intro+'<button class="secondary" data-partner-action="disconnect">Disconnect partner</button><a class="secondary" href="#profile">Back to profile</a></div>';
+  const pending=partnerState?.invitation;
+  return '<div class="stack">'+title('Partner connection','Invite your partner to share your baby’s journey.')+(partnerUnavailable?'<div class="notice">Partner service unavailable. Check your connection or ask the app administrator to complete the database migration.</div>':'')+'<section class="panel stack"><h2>Invite your partner</h2><p>Enter the email address your partner will verify with Piccino. Copy the invitation code and send it to them privately. It expires after 48 hours.</p>'+(pending?'<p class="sub">Pending invitation to '+esc(pending.email)+' · expires '+esc(pending.expiresAt)+' UTC</p><button class="secondary" data-partner-action="revoke">Revoke invitation</button>':'')+(partnerCode?'<label class="field">Invitation code<input id="partner-code" readonly value="'+esc(partnerCode)+'"></label><button class="secondary" data-partner-action="copy">Copy invitation code</button>':'')+'<form id="partner-invite" class="stack"><label class="field">Partner’s email<input type="email" name="email" maxlength="254" required></label><button class="primary">'+(pending?'Replace invitation':'Create invitation')+'</button></form></section><section class="panel stack"><h2>Already invited?</h2><p class="sub">Sign in with the invited verified email. The inviter’s saved baby profile becomes the shared profile; your existing private profile and names are kept.</p><form id="partner-accept" class="stack"><label class="field">Invitation code<input name="code" maxlength="64" autocomplete="off" spellcheck="false" required></label><button class="primary">Accept invitation</button></form></section>'+intro+'<a class="secondary" href="#profile">Back to profile</a></div>';
+}
+function sharedShortlist(){
+  if(!linked())return '<div class="stack">'+title('Shared shortlist','Connect your partner to share favourite names.')+partnerLink()+'</div>';
+  const rows=partnerState.shortlist||[],visible=rows.filter(n=>allowedGender(n.gender));
+  return '<div class="stack">'+title('Our shared shortlist','Both parents can add or remove names.')+(visible.length?visible.map(n=>'<div class="listitem"><div class="details"><b>'+esc(n.name)+'</b><div class="sub">'+esc(n.gender)+'</div></div><button data-partner-action="shortlist-remove" data-key="'+esc(n.key)+'" aria-label="Remove shared name">×</button></div>').join(''):'<div class="panel empty">No shared names visible yet.</div>')+(rows.length>visible.length?'<p class="sub">'+(rows.length-visible.length)+' name(s) hidden by the shared baby sex filter.</p>':'')+'<form id="partner-shortlist-add" class="panel stack"><h3>Add a shared name</h3><label class="field">Name<input name="name" maxlength="60" required></label><label class="field">Gender<select name="gender">'+['Girl','Boy','Unisex'].map(g=>'<option>'+g+'</option>').join('')+'</select></label><button class="primary">Add to our shortlist</button></form><a class="secondary" href="#matches">View matches</a><a class="secondary" href="#shortlist">My private shortlist</a></div>';
+}
+function partnerMatches(){
+  if(!linked())return '<div class="stack">'+title('Your matches','Find names you both love.')+partnerLink()+'<p class="sub">Your own votes remain private. Only mutual positive or maybe ratings are shown when linked.</p><a class="secondary" href="#shortlist">My shortlist</a></div>';
+  const matches=visibleMatches();
+  return '<div class="stack">'+title('Your matches','Find names you both love.')+[['love','♥','Mutual loves'],['match','♡','Matches'],['potential','?','Potential matches']].map(([k,s,t])=>{const rows=matches.filter(m=>m.category===k);return '<section class="panel stack"><h3>'+s+' '+t+' · '+rows.length+'</h3>'+(rows.length?rows.map(m=>'<div class="listitem"><div class="details"><b>'+esc(matchName(m))+'</b><div class="sub">You: '+esc(labels[m.you])+' · Partner: '+esc(labels[m.partner])+'</div></div>'+shareButton(matchName(m),matchGender(m))+'</div>').join(''):'<p class="sub">No names in this category yet.</p>')+'</section>'}).join('')+'<a class="primary" href="#shared-shortlist">Our shared shortlist</a><p class="sub">Matches update automatically while you are connected.</p></div>';
+}
+function partnerSafeRender(){const active=document.activeElement;return !(main.contains(active)&&/^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName))&&!document.querySelector('.namecard.dragging,.namecard.leaving')}
+function applyPartner(res,force=false){
+  if(!res||typeof res.connected!=='boolean'||res.connected&&(!res.connectionId||!res.baby||!Number.isSafeInteger(res.babyRevision)||!Array.isArray(res.matches)||!Array.isArray(res.shortlist)))throw Error('Invalid partner response');
+  const previous=partnerState,changed=JSON.stringify(previous)!==JSON.stringify(res);
+  const membershipChanged=previous?.connectionId!==res.connectionId;
+  partnerState=res;partnerUnavailable=false;
+  if(!res.invitation||membershipChanged)partnerCode='';
+  normaliseGenderFilter();applyTheme();
+  if(cloudReady()&&(force||membershipChanged||changed&&partnerSafeRender()&&['home','profile','partner','pregnancy','matches','shortlist','shared-shortlist','names','discover','search','history','compare','filters','onboarding'].includes(route())))render();
+}
+async function refreshPartner(force=false){
+  if(!cloudReady()||partnerBusy||document.hidden&&!force)return;
+  if(!force&&!partnerSafeRender())return;
+  const id=cloudIdentity,g=cloudGeneration;partnerBusy=true;
+  try{const res=await window.PiccinoAuth.request(id,{action:'read'},'partner');if(activeCloud(g,id)){if(!force&&!partnerSafeRender()&&partnerState?.connectionId===res.connectionId)return;applyPartner(res,force)}}
+  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){partnerState=null;partnerCode='';normaliseGenderFilter();applyTheme();render()}else if(changed&&route()==='partner'&&partnerSafeRender())render()}}
+  finally{if(activeCloud(g,id))partnerBusy=false}
+}
+async function mutatePartner(action,extra={}){
+  if(!cloudReady()||partnerBusy){toast('Please wait for the current connection check.');return}
+  if(['invite','accept'].includes(action)){
+    if(cloudBusy){toast('Finish saving your profile before continuing.');return}
+    if(cloudDirty)await flushCloud();
+    if(cloudDirty||!cloudReady()){toast('Save your private profile before linking.');return}
+  }
+  const id=cloudIdentity,g=cloudGeneration;partnerBusy=true;
+  try{
+    const result=await window.PiccinoAuth.request(id,{action,...(linked()?{connectionId:partnerState.connectionId}:{}),...extra},'partner');
+    if(!activeCloud(g,id))return;
+    if(action==='invite'){partnerCode=result.code;const res=await window.PiccinoAuth.request(id,{action:'read'},'partner');if(!activeCloud(g,id))return;applyPartner(res,true);toast('Invitation created. Copy the code to share privately.')}
+    else if(action==='revoke'){partnerCode='';applyPartner({connected:false,invitation:null},true);toast('Invitation revoked.')}
+    else{applyPartner(result,true);toast(action==='accept'?'Partner connected.':action==='disconnect'?'Partner disconnected.':action==='baby'?'Shared baby profile updated.':action==='shortlist-add'?'Added to shared shortlist.':'Removed from shared shortlist.')}
+  }catch(e){if(activeCloud(g,id)){toast(e.status===503?'Partner service unavailable.':e.detail||'Could not complete the partner request.');if(e.status===409||e.status===403){partnerBusy=false;await refreshPartner(true)}}}
+  finally{if(activeCloud(g,id))partnerBusy=false}
+}
+document.addEventListener('submit',e=>{
+  const f=e.target;if(!['partner-invite','partner-accept','partner-baby','partner-shortlist-add'].includes(f.id))return;
+  e.preventDefault();const d=Object.fromEntries(new FormData(f));
+  if(f.id==='partner-invite'){if(partnerState?.invitation&&!confirm('Replace the previous invitation? Its code will stop working.'))return;mutatePartner('invite',{email:d.email.trim()})}
+  else if(f.id==='partner-accept'){if(confirm('Link your account to this parent? Their saved baby profile becomes shared. Both parents’ private choices are retained.'))mutatePartner('accept',{code:d.code.trim()})}
+  else if(f.id==='partner-baby'){if(d.pregnancyDue&&!pregnancyInfo(d.pregnancyDue)){toast('Enter a valid due date.');return}mutatePartner('baby',{connectionId:f.dataset.connection,revision:Number(f.dataset.revision),baby:d})}
+  else mutatePartner('shortlist-add',{name:d.name,gender:d.gender});
+});
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-partner-action]');if(!b)return;e.preventDefault();const a=b.dataset.partnerAction;
+  if(a==='copy'){try{if(partnerCode)await navigator.clipboard.writeText(partnerCode);toast('Invitation code copied.')}catch{document.querySelector('#partner-code')?.select();toast('Select and copy the invitation code.')}return}
+  if(a==='disconnect'){if(confirm('Disconnect both accounts? Shared baby details and the shared shortlist will be archived and no longer accessible to either parent. Your original private profile and choices are retained.'))mutatePartner(a)}
+  else if(a==='revoke'){if(confirm('Revoke this invitation?'))mutatePartner(a)}
+  else if(a==='shortlist-add')mutatePartner(a,{name:b.dataset.name,gender:b.dataset.gender});
+  else if(a==='shortlist-remove')mutatePartner(a,{key:b.dataset.key});
+});
+window.addEventListener('focus',()=>refreshPartner());
+window.addEventListener('online',()=>refreshPartner());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPartner()});
+setInterval(()=>refreshPartner(),12000);
