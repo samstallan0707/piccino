@@ -1,4 +1,5 @@
 import { createClerkClient } from '@clerk/backend';
+import { validateState, readBody, getWorkspace, putWorkspace } from './workspace.mjs';
 
 const origin = 'https://piccino.co.uk';
 function json(body, status = 200) {
@@ -17,7 +18,7 @@ function clerkConfig(env) {
     return {key,host,issuer:'https://'+host};
   } catch {return null}
 }
-async function account(request, env) {
+async function account(request, env, workspace=false) {
   if(request.method!=='POST')return json({error:'Method not allowed'},405);
   if(request.headers.get('Origin')!==origin)return json({error:'Forbidden'},403);
   if(!/^Bearer [A-Za-z0-9._-]{1,8192}$/.test(request.headers.get('Authorization')||''))return json({error:'Sign in required'},401);
@@ -36,7 +37,15 @@ async function account(request, env) {
     await env.DB.prepare('INSERT INTO users (id, auth_issuer, auth_subject) VALUES (?, ?, ?) ON CONFLICT(auth_issuer, auth_subject) DO NOTHING').bind(crypto.randomUUID(),config.issuer,auth.userId).run();
     const record=await env.DB.prepare('SELECT id FROM users WHERE auth_issuer = ? AND auth_subject = ?').bind(config.issuer,auth.userId).first();
     if(!record?.id)return json({error:'Account unavailable'},503);
-    return json({status:'ok',account:'connected'});
+    if(!workspace)return json({status:'ok',account:'connected'});
+    let body;
+    try{body=await readBody(request);if(!body||!['read','write'].includes(body.action))throw Error('Invalid action');
+      if(body.action==='write'){if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=Number.MAX_SAFE_INTEGER-1)throw Error('Invalid revision');body.data=validateState(body.data);if(new TextEncoder().encode(JSON.stringify(body.data)).byteLength>950000)throw Error('Too large');}
+    }catch{return json({error:'Invalid workspace request'},400)}
+    if(body.action==='read')return json(await getWorkspace(env.DB,record.id));
+    const result=await putWorkspace(env.DB,record.id,body.revision,body.data);
+    if(!result)return json({error:'Workspace changed on another device'},409);
+    return json(result);
   } catch {return json({error:'Account database unavailable'},503)}
 }
 
@@ -56,6 +65,7 @@ export default {
       return config?json({publishableKey:config.key,frontendHost:config.host,mode:'test'}):json({error:'Account preview unavailable'},503);
     }
     if(path==='/api/account')return account(request,env);
+    if(path==='/api/workspace')return account(request,env,true);
     if(path==='/api'||path.startsWith('/api/'))return json({error:'Not found'},404);
     return env.ASSETS.fetch(request);
   }
