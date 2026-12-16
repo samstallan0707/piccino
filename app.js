@@ -199,11 +199,15 @@ async function changeSession(identity){
     cloudRevision=res.revision;adoptCloud(res.data);
     const raw=getGuestRaw();
     if(res.revision===0&&raw&&hasGuestData(raw)){importRaw=raw;cloudPhase='import'}
-    else cloudPhase='ready';
+    else {
+      // Resolve partner access before showing editable personal baby fields on a new session.
+      try{const family=await window.PiccinoAuth.request(identity,{action:'read'},'partner');if(!activeCloud(generation,identity))return;applyPartner(family)}
+      catch{if(!activeCloud(generation,identity))return;partnerUnavailable=true}
+      cloudPhase='ready';
+    }
     cloudStatus=res.revision?'Saved to your account':'Connected — ready to save';
     if(cloudReady()&&(interactiveSignIn||!state.profile.onboarded||['home','account','welcome','onboarding'].includes(route())))postSignInRoute();
     else render();
-    if(cloudReady())refreshPartner(true);
   }catch{
     if(!activeCloud(generation,identity))return;
     cloudPhase='failed';render();
