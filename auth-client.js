@@ -38,10 +38,10 @@ window.PiccinoAuth=(function(){
     if(!response.ok){const error=Error('Cloud request failed');error.status=response.status;throw error}
     return data;
   }
-  const returnUrl=()=>location.origin+'/#account';
+  const returnUrl=()=>location.origin+'/#home';
   return {init,same,request,session,available:()=>!!clerk,
     signIn:()=>clerk.openSignIn({fallbackRedirectUrl:returnUrl(),signUpFallbackRedirectUrl:returnUrl()}),
     signUp:()=>clerk.openSignUp({fallbackRedirectUrl:returnUrl(),signInFallbackRedirectUrl:returnUrl()}),
     manage:()=>clerk.openUserProfile(),
-    signOut:()=>clerk.signOut({redirectUrl:returnUrl()})};
+    signOut:()=>clerk.signOut({redirectUrl:location.origin+'/#account'})};
 })();
