@@ -254,14 +254,14 @@ async function flushCloud(){
   }
 }
 async function refreshCloud(resolve=false){
-  if(!cloudReady()||cloudBusy||(!resolve&&(cloudDirty||cloudConflict||document.hidden||main.contains(document.activeElement)&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)||document.querySelector('.namecard.dragging,.namecard.leaving'))))return;
+  if(!cloudReady()||cloudBusy||(!resolve&&(cloudDirty||cloudConflict||document.hidden||!partnerSafeRender()||main.contains(document.activeElement)&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)||document.querySelector('.namecard.dragging,.namecard.leaving'))))return;
   if(resolve&&!confirm('Load the latest cloud version? Unsynced changes on this screen will be discarded.'))return;
   const identity=cloudIdentity,generation=cloudGeneration,epoch=cloudEpoch;
   cloudBusy=true;
   try{
     const res=await window.PiccinoAuth.request(identity,{action:'read'});
     if(!activeCloud(generation,identity))return;
-    if(cloudEpoch!==epoch){updateCloudStatus('New edits are waiting to sync…');return}if(!resolve&&(main.contains(document.activeElement)&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)||document.querySelector('.namecard.dragging,.namecard.leaving')))return;
+    if(cloudEpoch!==epoch){updateCloudStatus('New edits are waiting to sync…');return}if(!resolve&&(!partnerSafeRender()||main.contains(document.activeElement)&&/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName)||document.querySelector('.namecard.dragging,.namecard.leaving')))return;
     if(!Number.isSafeInteger(res.revision)||res.revision<cloudRevision||(res.revision===0)!==(res.data===null))throw Error('Invalid revision');
     if(resolve||res.revision>cloudRevision){
       cloudRevision=res.revision;cloudDirty=false;cloudConflict=false;migrationRaw=null;adoptCloud(res.data);render();
