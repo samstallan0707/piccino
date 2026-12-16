@@ -181,9 +181,12 @@ function clearCloudContext(){
 }
 function activeCloud(g,identity){return g===cloudGeneration&&window.PiccinoAuth.same(identity)}
 function adoptCloud(data){state=data?{...defaults(),...data,profile:{...defaults().profile,...data.profile},filters:{...defaults().filters,...data.filters}}:defaults();normaliseProfile();browsedPregWeek=null}
+// Onboarding completion is the saved flag; optional profile fields may be blank.
+function postSignInRoute(){go(state.profile.onboarded?'home':'onboarding')}
 async function changeSession(identity){
   if(identity&&cloudIdentity?.sessionId===identity.sessionId&&cloudIdentity?.userId===identity.userId)return;
   if(!identity&&cloudPhase==='guest'&&!cloudIdentity)return;
+  const interactiveSignIn=cloudPhase==='guest'||!!cloudIdentity;
   clearCloudContext();guestEnabled=false;
   if(!identity){cloudPhase='guest';render();return}
   cloudIdentity=identity;cloudPhase='connecting';render();
@@ -196,7 +199,9 @@ async function changeSession(identity){
     const raw=getGuestRaw();
     if(res.revision===0&&raw&&hasGuestData(raw)){importRaw=raw;cloudPhase='import'}
     else cloudPhase='ready';
-    cloudStatus=res.revision?'Saved to your account':'Connected — ready to save';render();
+    cloudStatus=res.revision?'Saved to your account':'Connected — ready to save';
+    if(cloudReady()&&(interactiveSignIn||!state.profile.onboarded||['home','account','welcome','onboarding'].includes(route())))postSignInRoute();
+    else render();
   }catch{
     if(!activeCloud(generation,identity))return;
     cloudPhase='failed';render();
@@ -278,8 +283,8 @@ async function cloudAction(action){
     if((action==='import'||action==='skip-import')&&cloudPhase==='import'){
       if(action==='import'&&!confirm('Import this browser’s local profile and choices into your signed-in test account?'))return;
       const raw=importRaw;if(action==='import'&&getGuestRaw()!==raw){importRaw=getGuestRaw();toast('Local data changed in another tab. Review your import choice again.');render();return}importRaw=null;cloudPhase='ready';
-      if(action==='import'){state=guestState(raw);normaliseProfile();migrationRaw=raw;go('home');scheduleCloudSave();await flushCloud()}
-      else{adoptCloud(null);go('home')}
+      if(action==='import'){state=guestState(raw);normaliseProfile();migrationRaw=raw;postSignInRoute();scheduleCloudSave();await flushCloud()}
+      else{adoptCloud(null);postSignInRoute()}
       return;
     }
     if(action==='signout'&&cloudIdentity){
