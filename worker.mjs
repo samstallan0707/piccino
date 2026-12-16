@@ -1,5 +1,6 @@
 import { createClerkClient } from '@clerk/backend';
 import { validateState, readBody, getWorkspace, putWorkspace } from './workspace.mjs';
+import { partnerRequest, PartnerError } from './partner.mjs';
 
 const origin = 'https://piccino.co.uk';
 function json(body, status = 200) {
@@ -24,9 +25,9 @@ async function account(request, env, workspace=false) {
   if(!/^Bearer [A-Za-z0-9._-]{1,8192}$/.test(request.headers.get('Authorization')||''))return json({error:'Sign in required'},401);
   const config=clerkConfig(env);
   if(!config)return json({error:'Account preview unavailable'},503);
-  let auth;
+  let auth,clerk;
   try {
-    const clerk=createClerkClient({publishableKey:config.key,secretKey:env.CLERK_SECRET_KEY});
+    clerk=createClerkClient({publishableKey:config.key,secretKey:env.CLERK_SECRET_KEY});
     const state=await clerk.authenticateRequest(request,{authorizedParties:[origin],acceptsToken:'session_token'});
     if(!state.isAuthenticated)return json({error:'Sign in required'},401);
     auth=state.toAuth();
@@ -38,6 +39,10 @@ async function account(request, env, workspace=false) {
     const record=await env.DB.prepare('SELECT id FROM users WHERE auth_issuer = ? AND auth_subject = ?').bind(config.issuer,auth.userId).first();
     if(!record?.id)return json({error:'Account unavailable'},503);
     if(!workspace)return json({status:'ok',account:'connected'});
+    if(workspace==='partner'){
+      let body;try{body=await readBody(request)}catch{return json({error:'Invalid partner request'},400)}
+      try{return json(await partnerRequest(env.DB,record.id,body,()=>clerk.users.getUser(auth.userId)))}catch(e){if(e instanceof PartnerError)return json({error:e.message},e.status);return json({error:'Partner service unavailable'},503)}
+    }
     let body;
     try{body=await readBody(request);if(!body||!['read','write'].includes(body.action))throw Error('Invalid action');
       if(body.action==='write'){if(!Number.isSafeInteger(body.revision)||body.revision<0||body.revision>=Number.MAX_SAFE_INTEGER-1)throw Error('Invalid revision');body.data=validateState(body.data);if(new TextEncoder().encode(JSON.stringify(body.data)).byteLength>950000)throw Error('Too large');}
@@ -66,6 +71,7 @@ export default {
     }
     if(path==='/api/account')return account(request,env);
     if(path==='/api/workspace')return account(request,env,true);
+    if(path==='/api/partner')return account(request,env,'partner');
     if(path==='/api'||path.startsWith('/api/'))return json({error:'Not found'},404);
     return env.ASSETS.fetch(request);
   }
