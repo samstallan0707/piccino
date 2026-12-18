@@ -71,3 +71,8 @@ nav a span{padding:3px 10px}
 
 /* Cloud state is distinct from local-only guest data. */
 .sync-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:9px 12px;border-radius:14px;background:var(--accent-soft);border:1px solid var(--line);font-size:12px;color:var(--ink)}.sync-banner button{font-size:12px;padding:6px 9px}.sync-banner[hidden]{display:none!important}
+
+
+/* Shared screen navigation, separate from vote undo and pregnancy week controls. */
+.app-back{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 12px;padding:8px 15px;border:1px solid var(--line);border-radius:14px;background:var(--white);color:var(--dark-coral);font-weight:900}
+.app-back span{font-size:22px;line-height:1}

@@ -79,8 +79,8 @@ document.addEventListener('click',async e=>{
   else if(a==='shortlist-add')mutatePartner(a,{name:b.dataset.name,gender:b.dataset.gender});
   else if(a==='shortlist-remove')mutatePartner(a,{key:b.dataset.key});
 });
-window.addEventListener('hashchange',()=>refreshPartner());
 window.addEventListener('focus',()=>refreshPartner());
 window.addEventListener('online',()=>refreshPartner());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshPartner()});
 setInterval(()=>refreshPartner(),12000);
+
