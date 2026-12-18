@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
+
+const source=['partner-ui.js','navigation.js','app.js'].map(name=>readFileSync(new URL('../'+name,import.meta.url),'utf8')).join('\n');
+function mockApp(onboarded=true){
+  let index=0;
+  const entries=[{hash:'#account',state:null}];
+  const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
+  const hash=url=>url?.includes('#')?'#'+url.split('#').slice(1).join('#'):location.hash;
+  const windowListeners={};
+  const fire=type=>windowListeners[type]?.forEach(fn=>fn());
+  const history={
+    get state(){return entries[index].state},
+    pushState(state,_title,url){const h=hash(url);entries.splice(index+1,Infinity,{hash:h,state});index++},
+    replaceState(state,_title,url){entries[index]={hash:hash(url),state}},
+    back(){if(index>0){index--;fire('popstate');fire('hashchange')}}
+  };
+  const element=()=>({innerHTML:'',hidden:false,events:{},addEventListener(type,fn){this.events[type]=fn},contains:()=>false,replaceChildren(){this.innerHTML=''}});
+  const main=element(),nav=element(),back=element(),sync=element();
+  const documentListeners={};
+  const document={documentElement:{dataset:{}},hidden:false,visibilityState:'visible',
+    querySelector:s=>({'#main':main,'#nav':nav}[s]||null),
+    getElementById:id=>({'app-back':back,'sync-banner':sync}[id]||null),
+    addEventListener(type,fn){(documentListeners[type]??=[]).push(fn)}};
+  const identity={userId:'u',sessionId:'s'};
+  const window={history,location,document,PICCINO_NAMES:[],scrollTo(){},
+    addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
+    PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
+      request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
+  const ctx=vm.createContext({window,document,location,history,navigator:{},localStorage:{getItem:()=>null},crypto:{randomUUID},
+    console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true});
+  vm.runInContext(source,ctx);
+  const run=code=>vm.runInContext(code,ctx);
+  return {main,nav,back,location,history,run,async signIn(){ctx.testIdentity=identity;await run('changeSession(testIdentity)')},clickBack(){back.events.click()},link(page){
+    const link={target:'',hasAttribute:()=>false,getAttribute:()=> '#'+page};
+    const event={target:{closest:s=>s==='a[href^="#"]'?link:null},button:0,preventDefault(){this.defaultPrevented=true}};
+    documentListeners.click.forEach(fn=>fn(event));assert.equal(event.defaultPrevented,true)
+  }};
+}
+test('completed account redirects Home and real app Back follows screen links',async()=>{
+  const a=mockApp();await a.signIn();assert.equal(a.location.hash,'#home');assert.equal(a.back.hidden,true);
+  a.link('names');a.link('discover');a.link('filters');
+  assert.equal(a.back.hidden,false);assert.match(a.main.innerHTML,/Filter names/);
+  a.clickBack();assert.equal(a.location.hash,'#discover');assert.match(a.main.innerHTML,/Discover names/);
+  a.history.back();assert.equal(a.location.hash,'#names');
+  a.link('history');assert.match(a.main.innerHTML,/Amelia/);
+  a.clickBack();a.clickBack();assert.equal(a.location.hash,'#home');assert.equal(a.back.hidden,true);
+  assert.equal(a.run("state.votes['seed:amelia']"),'love');
+});
+test('incomplete account still enters onboarding; setup retains its existing step Back',async()=>{
+  const a=mockApp(false);await a.signIn();assert.equal(a.location.hash,'#onboarding');assert.equal(a.back.hidden,true);assert.match(a.main.innerHTML,/STEP 1 OF 3/);assert.match(a.main.innerHTML,/← Back/);
+});
+test('signing out hides the button and private screens cannot reappear through Back',async()=>{
+  const a=mockApp();await a.signIn();a.link('profile');a.link('partner');
+  await a.run('changeSession(null)');assert.equal(a.back.hidden,true);
+  a.history.back();assert.equal(a.back.hidden,true);assert.doesNotMatch(a.main.innerHTML,/Hello, Sam|Your Piccino.*Personal information/);
+  assert.equal(a.run('Object.keys(state.votes).length'),0);
+});
