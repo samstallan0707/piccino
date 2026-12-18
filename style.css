@@ -83,3 +83,27 @@ nav a span{padding:3px 10px}
 .welcome-art{color:var(--dark-coral)}
 .brand-mark--welcome{width:100%;height:auto;aspect-ratio:1;display:block}
 @media(max-width:350px){.logo{font-size:34px;gap:4px}.logo .brand-mark{width:40px;height:40px}.version{font-size:9px}}
+
+/* Discovery and full-name builder */
+.name-link{display:inline-block;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;overflow-wrap:anywhere}
+.name-link:hover{text-decoration-color:var(--dark-coral)}
+.listitem{flex-wrap:wrap;gap:7px}
+.listitem .details{flex:1 1 96px;min-width:0;overflow-wrap:anywhere}
+.shortlist-position{display:grid;place-items:center;flex:none;min-width:26px;height:26px;border-radius:50%;background:var(--accent-soft);color:var(--dark-coral);font-weight:900;font-size:13px}
+.detail-hero,.name-preview{text-align:center;justify-items:center;background:linear-gradient(135deg,var(--accent-light),var(--accent-soft))}
+.detail-hero h1{font-size:clamp(32px,10vw,46px);overflow-wrap:anywhere;max-width:100%}
+.detail-hero h2,.name-preview h2{overflow-wrap:anywhere;max-width:100%;font-size:clamp(22px,7vw,30px)}
+.detail-actions{flex-wrap:wrap;justify-content:center}
+.detail-actions button{border:1px solid var(--line);border-radius:999px;padding:12px 16px;font-weight:900}
+.detail-link{text-align:center}
+.rank-table{width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed}
+.rank-table caption{text-align:left;color:var(--muted);font-size:12px;margin-bottom:8px}
+.rank-table th,.rank-table td{padding:8px 4px;text-align:center;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.rank-table th:first-child{text-align:left}.rank-current{background:var(--accent-soft);font-weight:900}
+.similar-grid{display:flex;flex-wrap:wrap;gap:8px}
+.similar-grid a{overflow-wrap:anywhere;max-width:100%}
+.selected-vote .bubble{outline:3px solid currentColor;outline-offset:2px}
+.compare-history .rank-table{font-size:12px}
+.compare-history .rank-table th,.compare-history .rank-table td{padding:6px 2px}
+.compare-history .sub{font-size:12px}.compare-history{min-width:0}
+@media(max-width:400px){.compare{grid-template-columns:1fr}.comparison-row .listitem{gap:5px}}

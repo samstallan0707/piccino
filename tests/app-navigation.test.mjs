@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
-const source=['partner-ui.js','navigation.js','app.js'].map(name=>readFileSync(new URL('../'+name,import.meta.url),'utf8')).join('\n');
+const source=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>readFileSync(new URL('../'+name,import.meta.url),'utf8')).join('\n');
 function mockApp(onboarded=true){
   let index=0;
   const entries=[{hash:'#account',state:null}];
@@ -18,11 +18,11 @@ function mockApp(onboarded=true){
     replaceState(state,_title,url){entries[index]={hash:hash(url),state}},
     back(){if(index>0){index--;fire('popstate');fire('hashchange')}}
   };
-  const element=()=>({innerHTML:'',hidden:false,events:{},addEventListener(type,fn){this.events[type]=fn},contains:()=>false,replaceChildren(){this.innerHTML=''}});
-  const main=element(),nav=element(),back=element(),sync=element();
+  const element=()=>({innerHTML:'',hidden:false,events:{},addEventListener(type,fn){this.events[type]=fn},contains:()=>false,replaceChildren(){this.innerHTML=''},classList:{add(){},remove(){}}});
+  const main=element(),nav=element(),back=element(),sync=element(),toast=element(),results=element();
   const documentListeners={};
   const document={documentElement:{dataset:{}},hidden:false,visibilityState:'visible',
-    querySelector:s=>({'#main':main,'#nav':nav}[s]||null),
+    querySelector:s=>({'#main':main,'#nav':nav,'#toast':toast,'#results':results}[s]||null),
     getElementById:id=>({'app-back':back,'sync-banner':sync}[id]||null),
     addEventListener(type,fn){(documentListeners[type]??=[]).push(fn)}};
   const identity={userId:'u',sessionId:'s'};
@@ -30,11 +30,11 @@ function mockApp(onboarded=true){
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
       request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
-  const ctx=vm.createContext({window,document,location,history,navigator:{},localStorage:{getItem:()=>null},crypto:{randomUUID},
+  const ctx=vm.createContext({window,document,location,history,navigator:{},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true});
   vm.runInContext(source,ctx);
   const run=code=>vm.runInContext(code,ctx);
-  return {main,nav,back,location,history,run,async signIn(){ctx.testIdentity=identity;await run('changeSession(testIdentity)')},clickBack(){back.events.click()},link(page){
+  return {main,nav,back,results,location,history,run,async signIn(){ctx.testIdentity=identity;await run('changeSession(testIdentity)')},clickBack(){back.events.click()},link(page){
     const link={target:'',hasAttribute:()=>false,getAttribute:()=> '#'+page};
     const event={target:{closest:s=>s==='a[href^="#"]'?link:null},button:0,preventDefault(){this.defaultPrevented=true}};
     documentListeners.click.forEach(fn=>fn(event));assert.equal(event.defaultPrevented,true)
@@ -58,4 +58,22 @@ test('signing out hides the button and private screens cannot reappear through B
   await a.run('changeSession(null)');assert.equal(a.back.hidden,true);
   a.history.back();assert.equal(a.back.hidden,true);assert.doesNotMatch(a.main.innerHTML,/Hello, Sam|Your Piccino.*Personal information/);
   assert.equal(a.run('Object.keys(state.votes).length'),0);
+});
+
+test('details and builder routes keep browser history and private saved choices',async()=>{
+  const a=mockApp();await a.signIn();a.link('names');a.link('name-detail?name=seed%3Aamelia');
+  assert.match(a.main.innerHTML,/Meaning &amp; origin/);assert.match(a.main.innerHTML,/Amalia/);
+  a.link('name-builder?name=seed%3Aamelia');assert.match(a.main.innerHTML,/value="Amelia"/);
+  a.run("saveCombination({values:{first:'Amelia',middle:'Rose',surname:'Test'}})");
+  assert.match(a.main.innerHTML,/Amelia Rose Test/);assert.equal(a.run('state.combinations.length'),1);
+  assert.equal(a.run("state.votes['seed:amelia']"),'love');
+  a.clickBack();assert.equal(a.location.hash,'#name-detail?name=seed%3Aamelia');
+  a.clickBack();assert.equal(a.location.hash,'#names');
+  await a.run('changeSession(null)');assert.equal(a.run('state.combinations.length'),0);assert.equal(a.run('builderDraft'),null);
+});
+test('search uses selected filters and its text survives visiting a name detail',async()=>{
+  const a=mockApp();await a.signIn();a.link('search');
+  a.run("searchDraft='amel';searchResults()");assert.match(a.results.innerHTML,/Amelia/);
+  a.link('name-detail?name=seed%3Aamelia');a.clickBack();assert.match(a.main.innerHTML,/value="amel"/);
+  a.run("state.filters=sanitiseNameFilters({letter:'Z'});searchResults()");assert.match(a.results.innerHTML,/No names found/);
 });

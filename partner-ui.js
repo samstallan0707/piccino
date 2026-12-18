@@ -33,7 +33,7 @@ function applyPartner(res,force=false){
   partnerState=res;partnerUnavailable=false;
   if(!res.invitation||membershipChanged)partnerCode='';
   normaliseGenderFilter();applyTheme();
-  if(cloudReady()&&(force||membershipChanged||changed&&partnerSafeRender()&&['home','profile','partner','pregnancy','matches','shortlist','shared-shortlist','names','discover','search','history','compare','filters','onboarding'].includes(route())))render();
+  if(cloudReady()&&(force||membershipChanged||changed&&partnerSafeRender()&&['home','profile','partner','pregnancy','matches','shortlist','shared-shortlist','names','discover','search','history','compare','filters','name-detail','name-builder','onboarding'].includes(route())))render();
 }
 async function refreshPartner(force=false){
   if(!cloudReady()||partnerBusy||document.hidden&&!force)return;
