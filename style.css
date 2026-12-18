@@ -76,3 +76,10 @@ nav a span{padding:3px 10px}
 /* Shared screen navigation, separate from vote undo and pregnancy week controls. */
 .app-back{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin:0 0 12px;padding:8px 15px;border:1px solid var(--line);border-radius:14px;background:var(--white);color:var(--dark-coral);font-weight:900}
 .app-back span{font-size:22px;line-height:1}
+
+/* Family illustration — theme-coloured in-app, sage on the installed icon. */
+.logo{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.brand-mark{display:inline-block;flex:none;width:48px;height:48px;background:currentColor;-webkit-mask:url("./brand-mark.png") center / contain no-repeat;mask:url("./brand-mark.png") center / contain no-repeat}
+.welcome-art{color:var(--dark-coral)}
+.brand-mark--welcome{width:100%;height:auto;aspect-ratio:1;display:block}
+@media(max-width:350px){.logo{font-size:34px;gap:4px}.logo .brand-mark{width:40px;height:40px}.version{font-size:9px}}
