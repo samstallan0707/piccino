@@ -1,6 +1,7 @@
 import { createClerkClient } from '@clerk/backend';
 import { validateState, readBody, getWorkspace, putWorkspace } from './workspace.mjs';
 import { partnerRequest, PartnerError } from './partner.mjs';
+import {memoryRequest, MemoryError} from './memories.mjs';
 import { createInviteMailer } from './invite-email.mjs';
 
 const origin = 'https://piccino.co.uk';
@@ -40,6 +41,10 @@ async function account(request, env, workspace=false) {
     const record=await env.DB.prepare('SELECT id FROM users WHERE auth_issuer = ? AND auth_subject = ?').bind(config.issuer,auth.userId).first();
     if(!record?.id)return json({error:'Account unavailable'},503);
     if(!workspace)return json({status:'ok',account:'connected'});
+    if(workspace==='memories'){
+      try{const result=await memoryRequest(env.DB,env.MEMORIES,record.id,request);return result instanceof Response?result:json(result)}
+      catch(e){if(e instanceof MemoryError)return json({error:e.message},e.status);return json({error:'Memories unavailable. Check the database migration and private storage binding.'},503)}
+    }
     if(workspace==='partner'){
       let body;try{body=await readBody(request)}catch{return json({error:'Invalid partner request'},400)}
       try{return json(await partnerRequest(env.DB,record.id,body,()=>clerk.users.getUser(auth.userId),createInviteMailer(env)))}catch(e){if(e instanceof PartnerError)return json({error:e.message},e.status);return json({error:'Partner service unavailable'},503)}
@@ -73,6 +78,7 @@ export default {
     if(path==='/api/account')return account(request,env);
     if(path==='/api/workspace')return account(request,env,true);
     if(path==='/api/partner')return account(request,env,'partner');
+    if(path==='/api/memories')return account(request,env,'memories');
     if(path==='/api'||path.startsWith('/api/'))return json({error:'Not found'},404);
     return env.ASSETS.fetch(request);
   }

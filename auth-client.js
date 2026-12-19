@@ -80,8 +80,10 @@ window.PiccinoAuth=(function(){
     if(!same(identity))throw Error('Session changed');
     const token=await clerk.session.getToken();
     if(!token||!same(identity))throw Error('Session changed');
-    const response=await fetch(endpoint==='partner'?'/api/partner':'/api/workspace',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});
-    const data=await response.json();
+    const multipart=typeof FormData!=='undefined'&&body instanceof FormData;
+    const path=endpoint==='memories'?'/api/memories':endpoint==='partner'?'/api/partner':'/api/workspace';
+    const response=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+token,...(multipart?{}:{'Content-Type':'application/json'})},body:multipart?body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});
+    const data=response.ok&&endpoint==='memories'&&body.action==='photo'?await response.blob():await response.json();
     if(!same(identity))throw Error('Session changed');
     if(!response.ok){const error=Error('Cloud request failed');error.status=response.status;error.detail=typeof data.error==='string'?data.error:'';throw error}
     return data;
