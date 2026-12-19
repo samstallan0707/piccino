@@ -255,3 +255,47 @@ test('a guest cannot upload memories; unavailable R2 does not affect other scree
   a.run("guestEnabled=true;state.profile.onboarded=true;go('memories')");
   assert.match(a.main.innerHTML,/Sign in to add memories/);assert.doesNotMatch(a.main.innerHTML,/id="memory-form"/);
 });
+
+test('extended Memories offers journals and letters, full detail pages and chronological filters',async()=>{
+  const letter={id:'letter-id',title:'To our little one',caption:'A note',category:'letter',date:'2026-11-01',week:18,hasPhoto:false,photoCount:0,owned:true,visibility:'private',revision:2,storyPreview:'Dear baby…'};
+  const scan={id:'scan-id',title:'Our scans',caption:'First trimester',category:'scan',date:'2026-10-01',week:12,hasPhoto:true,photoCount:3,coverPhoto:'primary',owned:false,visibility:'shared',sharedWithCurrent:true,revision:1};
+  const other={id:'other-id',title:'A special day',category:'milestone',date:'2026-12-01',week:null,hasPhoto:false,owned:true,visibility:'private',revision:1};
+  const details={...letter,story:'Dear baby, this is a full private letter. <safe text>',photos:[]};
+  const all=[other,letter,scan],calls=[];
+  const a=mockApp(true,false,{memoryApi:body=>{
+    calls.push(body);
+    return body.action==='detail'?{entry:body.id===letter.id?details:{...scan,photos:['primary','extra-a','extra-b'],story:'Our first scan story'}}:{extended:true,connectionId:'family1',entries:all};
+  },partnerApi:()=>({connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Unknown',nickname:'',surname:'',pregnancyDue:''},matches:[],shortlist:[],newMatchKeys:[]})});
+  await a.signIn();a.link('memories');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/Write in your journal/);assert.match(a.main.innerHTML,/Write a letter to baby/);
+  assert.match(a.main.innerHTML,/3 photos/);assert.match(a.main.innerHTML,/Trimester/);assert.match(a.main.innerHTML,/Pregnancy week/);
+  assert.doesNotMatch(a.main.innerHTML,/full private letter/);
+  a.run("memoryTrimester='1';render()");
+  assert.match(a.main.innerHTML,/Our scans/);assert.doesNotMatch(a.main.innerHTML,/To our little one|A special day/);
+  a.run("memoryTrimester='all';memoryWeek='18';render()");
+  assert.match(a.main.innerHTML,/To our little one/);assert.doesNotMatch(a.main.innerHTML,/Our scans|A special day/);
+  a.link('memory-detail?memory=letter-id');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/Your letter/);assert.match(a.main.innerHTML,/full private letter. &lt;safe text&gt;/);assert.doesNotMatch(a.main.innerHTML,/<safe text>/);
+  assert.ok(calls.some(c=>c.action==='detail'&&c.id==='letter-id'));
+  a.link('memory-edit?memory=letter-id');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/name="story"/);assert.match(a.main.innerHTML,/full private letter/);assert.match(a.main.innerHTML,/data-remaining="5"/);
+  a.link('memory-add?category=journal');assert.match(a.main.innerHTML,/Write in your journal/);assert.match(a.main.innerHTML,/name="story" maxlength="8000"/);assert.match(a.main.innerHTML,/name="visibility" value="private" checked/);
+  await a.run('changeSession(null)');assert.equal(a.run('memoryDetail'),null);assert.equal(a.run('memoryPhotoUrls.size'),0);assert.doesNotMatch(a.main.innerHTML,/full private letter/);
+});
+test('memory detail title is escaped; revoking access removes the story and gallery',async()=>{
+  const unsafeTitle='<img src=x onerror=alert(1)>',m={id:'shared-id',title:unsafeTitle,caption:'',category:'scan',date:'2026-11-01',week:18,hasPhoto:true,photoCount:2,coverPhoto:'primary',owned:false,visibility:'shared',sharedWithCurrent:true,revision:1};
+  let allowed=true;
+  const a=mockApp(true,false,{memoryApi:body=>{
+    if(body.action==='detail'){if(!allowed){const e=Error('Denied');e.status=404;throw e}return {entry:{...m,story:'Shared private story',photos:['primary','extra']}}}
+    return {extended:true,entries:allowed?[m]:[]};
+  }});
+  await a.signIn();a.link('memories');await new Promise(setImmediate);a.link('memory-detail?memory=shared-id');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(a.main.innerHTML,/<img src=x onerror=/);
+  assert.match(a.main.innerHTML,/Shared private story/);
+  assert.equal((a.main.innerHTML.match(/data-memory-photo=/g)||[]).length,2);
+  assert.doesNotMatch(a.main.innerHTML,/Edit memory/);
+  allowed=false;await a.run('refreshMemoryDetail(true)');
+  assert.match(a.main.innerHTML,/no longer accessible/);assert.doesNotMatch(a.main.innerHTML,/Shared private story|data-memory-photo=/);
+  assert.equal(a.run('memoryDetail'),null);
+});
