@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
-const sources=['name-tools.js','discovery-ui.js','memories-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
-function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null,memoryApi=null}={}){
+const sources=['name-tools.js','discovery-ui.js','memories-ui.js','calendar-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
+function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null,memoryApi=null,calendarApi=null}={}){
   let index=0;
   const entries=[{hash:initialHash,state:null}];
   const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
@@ -29,7 +29,7 @@ function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionDa
   const window={history,location,document,PICCINO_NAMES:[],scrollTo(){},
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
-      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):kind==='memories'?(memoryApi?memoryApi(body):{connectionId:null,entries:[]}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
+      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):kind==='calendar'?(calendarApi?calendarApi(body):{connectionId:null,events:[]}):kind==='memories'?(memoryApi?memoryApi(body):{connectionId:null,entries:[]}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
   const sandbox={...window,navigator:{},sessionStorage:{getItem:k=>sessionData.get(k)||null,setItem:(k,v)=>sessionData.set(k,v),removeItem:k=>sessionData.delete(k)},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
   // Classic browser scripts share a single global object. Mocking window separately
@@ -298,4 +298,38 @@ test('memory detail title is escaped; revoking access removes the story and gall
   allowed=false;await a.run('refreshMemoryDetail(true)');
   assert.match(a.main.innerHTML,/no longer accessible/);assert.doesNotMatch(a.main.innerHTML,/Shared private story|data-memory-photo=/);
   assert.equal(a.run('memoryDetail'),null);
+});
+
+test('home calendar shows only upcoming events; calendar navigation, ownership and due marker work',async()=>{
+  const connection={connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Unknown',nickname:'',surname:'',pregnancyDue:'2027-03-30'},matches:[],shortlist:[],newMatchKeys:[]};
+  const a=mockApp(true,false,{partnerApi:()=>connection,calendarApi:()=>({connectionId:'family1',events:[
+    {id:'old',title:'Past event',category:'scan',date:'2000-01-01',time:'',location:'',notes:'',visibility:'shared',owned:true,sharedWithCurrent:true,revision:1},
+    {id:'own',title:'Next scan',category:'scan',date:'2027-03-20',time:'10:30',location:'Test clinic',notes:'<script>private note</script>',visibility:'private',owned:true,sharedWithCurrent:false,revision:1},
+    {id:'partner',title:'Midwife visit',category:'midwife',date:'2027-03-21',time:'',location:'',notes:'Shared note',visibility:'shared',owned:false,sharedWithCurrent:true,revision:1}
+  ]})});
+  await a.signIn();await new Promise(setImmediate);a.run('render()');
+  assert.match(a.main.innerHTML,/Upcoming appointments|Next scan/);assert.doesNotMatch(a.main.innerHTML,/Past event|private note/);
+  a.link('calendar?date=2027-03-20');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/March 2027/);assert.match(a.main.innerHTML,/Next scan/);assert.doesNotMatch(a.main.innerHTML,/<script>private note|Midwife visit/);assert.match(a.main.innerHTML,/&lt;script&gt;private note/);
+  a.run("calendarSelected=null;render()");
+  assert.match(a.main.innerHTML,/Midwife visit/);assert.match(a.main.innerHTML,/Estimated due date/);assert.match(a.main.innerHTML,/calendar-edit\?event=own/);assert.doesNotMatch(a.main.innerHTML,/calendar-edit\?event=partner/);
+  a.run('calendarChangeMonth(1)');assert.match(a.main.innerHTML,/April 2027/);assert.doesNotMatch(a.main.innerHTML,/Midwife visit/);
+  assert.equal(a.run("calendarMonthDays('2028-02').dates.length"),29);
+  a.link('calendar-add?date=2027-04-12');assert.match(a.main.innerHTML,/value="2027-04-12"/);assert.match(a.main.innerHTML,/value="private" checked/);assert.match(a.main.innerHTML,/Me and my partner/);
+  a.link('calendar-edit?event=partner');assert.match(a.main.innerHTML,/no longer available to edit/);
+  a.link('calendar-edit?event=own');assert.match(a.main.innerHTML,/value="Next scan"/);
+  await a.run('changeSession(null)');assert.equal(a.run('calendarStore'),null);assert.doesNotMatch(a.main.innerHTML,/Next scan|Shared note/);
+});
+
+test('calendar clears cached shared details after disconnect, and a missing migration leaves other screens usable',async()=>{
+  let connected=true;
+  const api=()=>connected?{connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Unknown',nickname:'',surname:'',pregnancyDue:''},matches:[],shortlist:[],newMatchKeys:[]}:{connected:false};
+  const a=mockApp(true,false,{partnerApi:api,calendarApi:()=>({connectionId:connected?'family1':null,events:connected?[{id:'test',title:'Shared scan',category:'scan',date:'2027-04-16',time:'10:00',location:'',notes:'Sensitive synthetic note',visibility:'shared',owned:false,sharedWithCurrent:true,revision:1}]:[]})});
+  await a.signIn();a.link('calendar?date=2027-04-16');await new Promise(setImmediate);assert.match(a.main.innerHTML,/Sensitive synthetic note/);
+  connected=false;await a.run('refreshPartner(true)');await new Promise(setImmediate);
+  assert.doesNotMatch(a.main.innerHTML,/Sensitive synthetic note|Shared scan/);
+  const b=mockApp(true,false,{calendarApi:()=>{const error=Error('missing migration');error.status=503;throw error}});
+  await b.signIn();b.link('calendar');await new Promise(setImmediate);
+  assert.match(b.main.innerHTML,/Calendar unavailable|database migration/);
+  b.link('names');assert.match(b.main.innerHTML,/Baby names/);
 });

@@ -77,3 +77,10 @@ test('return URL restores an active session; a bare return URL never signs anyon
   guest.Clerk.user=guest.user;guest.Clerk.session=guest.session;guest.wake();
   assert.deepEqual(guest.events,[null,guest.identity]);
 });
+
+test('calendar requests use authenticated same-origin POST and are never cached',async()=>{
+  const a=await setup({active:true});
+  await a.auth.request(a.identity,{action:'list'},'calendar');
+  const [url,options]=a.fetches.at(-1);
+  assert.equal(url,'/api/calendar');assert.equal(options.method,'POST');assert.equal(options.headers.Authorization,'Bearer session-token');assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');assert.deepEqual(JSON.parse(options.body),{action:'list'});
+});
