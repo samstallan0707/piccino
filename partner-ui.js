@@ -33,6 +33,48 @@ function partnerLink(){return '<a class="secondary" href="#partner">'+partnerLab
 function matchName(m){return seedById.get('seed:'+m.key)?.name||m.name}
 function matchGender(m){return seedById.get('seed:'+m.key)?.gender||m.gender}
 function visibleMatches(){return (partnerState?.matches||[]).filter(m=>!matchGender(m)||allowedGender(matchGender(m)))}
+// The server keeps read receipts independently for each parent. The open
+// new-matches screen keeps its own visit snapshot, even after receipt sync.
+let newMatchVisit=null,renderedMatchKeys=new Set();
+function definiteMatch(m){return ['like','love'].includes(m.you)&&['like','love'].includes(m.partner)}
+function unseenMatches(){
+  if(!cloudReady()||!linked()||partnerUnavailable||!Array.isArray(partnerState.newMatchKeys))return [];
+  const keys=new Set(partnerState.newMatchKeys);
+  return visibleMatches().filter(m=>definiteMatch(m)&&keys.has(m.key));
+}
+function matchListRow(m){return '<div class="listitem"><div class="details"><b>'+esc(matchName(m))+'</b><div class="sub">You: '+esc(labels[m.you])+' · Partner: '+esc(labels[m.partner])+'</div></div>'+shareButton(matchName(m),matchGender(m))+'</div>'}
+function newMatchesView(){
+  if(!linked())return '<div class="stack">'+title('Your new matches','Connect your partner to discover matches.')+partnerLink()+'<a class="secondary" href="#matches">See all matches</a></div>';
+  if(!newMatchVisit||newMatchVisit.connection!==partnerState.connectionId)newMatchVisit={connection:partnerState.connectionId,keys:new Set()};
+  for(const m of unseenMatches())newMatchVisit.keys.add(m.key);
+  const rows=visibleMatches().filter(m=>definiteMatch(m)&&newMatchVisit.keys.has(m.key));
+  renderedMatchKeys=new Set(rows.map(m=>m.key));
+  return '<div class="stack">'+title('Your new matches','Names you and your partner both like or love.')+
+    (rows.length?'<section class="new-match-heading"><span aria-hidden="true">♥</span><h2>'+rows.length+' new match'+(rows.length===1?'':'es')+'!</h2></section><section class="stack" aria-label="New matches">'+rows.map(matchListRow).join('')+'</section>':'<div class="panel empty">'+(Array.isArray(partnerState.newMatchKeys)?'You’re all caught up!':'New match alerts are not available yet.')+'</div>')+
+    '<a class="primary" href="#matches">See all matches</a><a class="secondary" href="#home">Back to home</a></div>';
+}
+async function acknowledgeViewedMatches(){
+  // Called only after a match screen is rendered, never for the home tile.
+  if(!cloudReady()||!linked()||partnerBusy||document.hidden||!['new-matches','matches'].includes(route()))return;
+  const keys=unseenMatches().filter(m=>renderedMatchKeys.has(m.key)).slice(0,1000).map(m=>m.key);
+  if(!keys.length)return;
+  const identity=cloudIdentity,g=cloudGeneration,connectionId=partnerState.connectionId;
+  partnerBusy=true;let saved=false;
+  try{
+    const result=await window.PiccinoAuth.request(identity,{action:'matches-seen',connectionId,keys},'partner');
+    if(!activeCloud(g,identity))return;
+    if(!result.connected||result.connectionId!==connectionId||!Array.isArray(result.newMatchKeys))throw Error('Invalid receipt response');
+    // Only clear the badge after the service confirms the read receipts.
+    applyPartner(result);
+    saved=keys.every(k=>!result.newMatchKeys.includes(k));
+  }catch(e){
+    if(activeCloud(g,identity)&&e.status===403){partnerState=null;newMatchVisit=null;render()}
+    // If offline, keep the unread badge and retry at the next refresh.
+  }finally{
+    if(activeCloud(g,identity)){partnerBusy=false;if(saved)void acknowledgeViewedMatches()}
+  }
+}
+
 function shareButton(name,gender){return linked()&&['Girl','Boy','Unisex'].includes(gender)?'<button type="button" class="secondary" data-partner-action="shortlist-add" data-name="'+esc(name)+'" data-gender="'+esc(gender)+'">Share ☆</button>':''}
 function sharedBabyFields(b){const max=new Date((civilDay(localDateString())+280)*PREG_DAY).toISOString().slice(0,10);return '<label class="field">Baby nickname<input name="nickname" maxlength="60" value="'+esc(b.nickname)+'"></label><label class="field">Baby’s surname<input name="surname" maxlength="60" value="'+esc(b.surname)+'"></label><label class="field">Baby’s sex<select name="babySex">'+sexes.map(x=>opt(x,x,b.babySex)).join('')+'</select></label><label class="field">Estimated due date<input name="pregnancyDue" type="date" max="'+max+'" value="'+esc(b.pregnancyDue)+'"></label><label class="field">First baby?<select name="firstBaby">'+['','Yes','No'].map(x=>opt(x,x||'Prefer not to say',b.firstBaby)).join('')+'</select></label>'}
 function partnerView(){
@@ -52,25 +94,27 @@ function sharedShortlist(){
 function partnerMatches(){
   if(!linked())return '<div class="stack">'+title('Your matches','Find names you both love.')+partnerLink()+'<p class="sub">Your own votes remain private. Only mutual positive or maybe ratings are shown when linked.</p><a class="secondary" href="#shortlist">My shortlist</a></div>';
   const matches=visibleMatches();
-  return '<div class="stack">'+title('Your matches','Find names you both love.')+[['love','♥','Mutual loves'],['match','♡','Matches'],['potential','?','Potential matches']].map(([k,s,t])=>{const rows=matches.filter(m=>m.category===k);return '<section class="panel stack"><h3>'+s+' '+t+' · '+rows.length+'</h3>'+(rows.length?rows.map(m=>'<div class="listitem"><div class="details"><b>'+esc(matchName(m))+'</b><div class="sub">You: '+esc(labels[m.you])+' · Partner: '+esc(labels[m.partner])+'</div></div>'+shareButton(matchName(m),matchGender(m))+'</div>').join(''):'<p class="sub">No names in this category yet.</p>')+'</section>'}).join('')+'<a class="primary" href="#shared-shortlist">Our shared shortlist</a><p class="sub">Matches update automatically while you are connected.</p></div>';
+  renderedMatchKeys=new Set(matches.filter(definiteMatch).map(m=>m.key));
+  return '<div class="stack">'+title('Your matches','Find names you both love.')+[['love','♥','Mutual loves'],['match','♡','Matches'],['potential','?','Potential matches']].map(([k,s,t])=>{const rows=matches.filter(m=>m.category===k);return '<section class="panel stack"><h3>'+s+' '+t+' · '+rows.length+'</h3>'+(rows.length?rows.map(matchListRow).join(''):'<p class="sub">No names in this category yet.</p>')+'</section>'}).join('')+'<a class="primary" href="#shared-shortlist">Our shared shortlist</a><p class="sub">Matches update automatically while you are connected.</p></div>';
 }
 function partnerSafeRender(){const active=document.activeElement;return !document.querySelector('#partner-baby[data-dirty="true"],#partner-invite[data-dirty="true"],#partner-accept[data-dirty="true"],#partner-shortlist-add[data-dirty="true"]')&&!(main.contains(active)&&/^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName))&&!document.querySelector('.namecard.dragging,.namecard.leaving')}
 function applyPartner(res,force=false){
   if(!res||typeof res.connected!=='boolean'||res.connected&&(!res.connectionId||!res.baby||!Number.isSafeInteger(res.babyRevision)||!Array.isArray(res.matches)||!Array.isArray(res.shortlist)))throw Error('Invalid partner response');
-  const previous=partnerState,changed=JSON.stringify(previous)!==JSON.stringify(res);
+  const previous=partnerState,changed=partnerUnavailable||JSON.stringify(previous)!==JSON.stringify(res);
   const membershipChanged=previous?.connectionId!==res.connectionId;
+  if(membershipChanged){newMatchVisit=null;renderedMatchKeys=new Set();}
   partnerState=res;partnerUnavailable=false;
   if(!res.invitation||membershipChanged||JSON.stringify(previous?.invitation)!==JSON.stringify(res.invitation)){partnerCode='';partnerDeliveryStatus=null;}
   normaliseGenderFilter();applyTheme();
-  if(cloudReady()&&(force||membershipChanged||changed&&partnerSafeRender()&&['home','profile','partner','pregnancy','matches','shortlist','shared-shortlist','names','discover','search','history','compare','filters','name-detail','name-builder','onboarding'].includes(route())))render();
+  if(cloudReady()&&(force||membershipChanged||(changed||['matches','new-matches'].includes(route())&&unseenMatches().some(m=>!renderedMatchKeys.has(m.key)))&&partnerSafeRender()&&['home','profile','partner','pregnancy','matches','new-matches','shortlist','shared-shortlist','names','discover','search','history','compare','filters','name-detail','name-builder','onboarding'].includes(route())))render();
 }
 async function refreshPartner(force=false){
   if(!cloudReady()||partnerBusy||document.hidden&&!force)return;
   if(!force&&!partnerSafeRender())return;
   const id=cloudIdentity,g=cloudGeneration;partnerBusy=true;
   try{const res=await window.PiccinoAuth.request(id,{action:'read'},'partner');if(activeCloud(g,id)){if(!force&&!partnerSafeRender()&&partnerState?.connectionId===res.connectionId)return;applyPartner(res,force)}}
-  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){partnerState=null;partnerCode='';partnerDeliveryStatus=null;normaliseGenderFilter();applyTheme();render()}else if(changed&&route()==='partner'&&partnerSafeRender())render()}}
-  finally{if(activeCloud(g,id))partnerBusy=false}
+  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){partnerState=null;partnerCode='';partnerDeliveryStatus=null;normaliseGenderFilter();applyTheme();render()}else if(changed&&['partner','home','new-matches'].includes(route())&&partnerSafeRender())render()}}
+  finally{if(activeCloud(g,id)){partnerBusy=false;void acknowledgeViewedMatches()}}
 }
 async function mutatePartner(action,extra={}){
   if(!cloudReady()||partnerBusy){toast('Please wait for the current connection check.');return}
@@ -89,7 +133,7 @@ async function mutatePartner(action,extra={}){
     else if(action==='revoke'){partnerCode='';applyPartner({connected:false,invitation:null},true);toast('Invitation revoked.')}
     else{if(action==='accept')clearIncomingPartnerInvite();applyPartner(result,true);toast(action==='accept'?'Partner connected.':action==='disconnect'?'Partner disconnected.':action==='baby'?'Shared baby profile updated.':action==='shortlist-add'?'Added to shared shortlist.':'Removed from shared shortlist.')}
   }catch(e){if(activeCloud(g,id)){toast(e.status===503?'Partner service unavailable.':e.detail||'Could not complete the partner request.');if(e.status===409||e.status===403){partnerBusy=false;await refreshPartner(true)}}}
-  finally{if(activeCloud(g,id))partnerBusy=false}
+  finally{if(activeCloud(g,id)){partnerBusy=false;void acknowledgeViewedMatches()}}
 }
 document.addEventListener('input',e=>{const f=e.target.form;if(f&&['partner-baby','partner-invite','partner-accept','partner-shortlist-add'].includes(f.id))f.dataset.dirty='true'});
 document.addEventListener('submit',e=>{
