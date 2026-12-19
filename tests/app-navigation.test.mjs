@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
-const sources=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
-function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null}={}){
+const sources=['name-tools.js','discovery-ui.js','memories-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
+function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null,memoryApi=null}={}){
   let index=0;
   const entries=[{hash:initialHash,state:null}];
   const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
@@ -29,7 +29,7 @@ function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionDa
   const window={history,location,document,PICCINO_NAMES:[],scrollTo(){},
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
-      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
+      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):kind==='memories'?(memoryApi?memoryApi(body):{connectionId:null,entries:[]}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
   const sandbox={...window,navigator:{},sessionStorage:{getItem:k=>sessionData.get(k)||null,setItem:(k,v)=>sessionData.set(k,v),removeItem:k=>sessionData.delete(k)},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
   // Classic browser scripts share a single global object. Mocking window separately
@@ -227,4 +227,31 @@ test('visiting the full list acknowledges displayed definite matches, not potent
   assert.doesNotMatch(a.main.innerHTML,/Archie/);
   a.link('home');await new Promise(setImmediate);
   assert.doesNotMatch(a.main.innerHTML,/See your new matches/);
+});
+
+test('memory timeline shows dated entries, ownership, category filtering and private-by-default composer',async()=>{
+  const one={id:'a',title:'First scan',caption:'A special morning',category:'scan',date:'2026-11-01',week:18,hasPhoto:false,owned:true,visibility:'private',revision:1};
+  const two={id:'b',title:'First kick',caption:'A little moment',category:'milestone',date:'2026-11-02',week:18,hasPhoto:false,owned:false,visibility:'shared',sharedWithCurrent:true,revision:1};
+  const a=mockApp(true,false,{memoryApi:()=>({connectionId:'family1',entries:[two,one]}),partnerApi:()=>({connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Unknown',nickname:'',surname:'',pregnancyDue:''},matches:[],shortlist:[],newMatchKeys:[]})});
+  await a.signIn();a.link('memories');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/First scan/);assert.match(a.main.innerHTML,/First kick/);assert.match(a.main.innerHTML,/Week 18/);
+  assert.match(a.main.innerHTML,/Private · only you/);assert.match(a.main.innerHTML,/Added by your partner · Shared/);
+  assert.match(a.main.innerHTML,/href="#memory-edit\?memory=a"/);assert.doesNotMatch(a.main.innerHTML,/href="#memory-edit\?memory=b"/);
+  a.run("memoryFilter='scan';render()");
+  assert.match(a.main.innerHTML,/First scan/);assert.doesNotMatch(a.main.innerHTML,/First kick/);
+  a.link('memory-add');assert.match(a.main.innerHTML,/Add a memory/);assert.match(a.main.innerHTML,/name="visibility" value="private" checked/);assert.match(a.main.innerHTML,/Me and my partner/);
+  a.clickBack();assert.equal(a.location.hash,'#memories');
+  a.link('memory-edit?memory=a');assert.match(a.main.innerHTML,/value="First scan"/);assert.match(a.main.innerHTML,/data-revision="1"/);
+  await a.run('changeSession(null)');
+  assert.equal(a.run('memoryStore'),null);assert.equal(a.run('memoryPhotoUrls.size'),0);assert.doesNotMatch(a.main.innerHTML,/First scan|First kick/);
+});
+test('a guest cannot upload memories; unavailable R2 does not affect other screens',async()=>{
+  const a=mockApp(true,false,{memoryApi:()=>{const e=Error('Missing private bucket');e.status=503;throw e}});
+  await a.signIn();a.link('memories');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/Private memories are not ready/);
+  assert.doesNotMatch(a.main.innerHTML,/href="#memory-add"/);
+  a.link('home');assert.match(a.main.innerHTML,/Hello, Sam/);
+  await a.run('changeSession(null)');
+  a.run("guestEnabled=true;state.profile.onboarded=true;go('memories')");
+  assert.match(a.main.innerHTML,/Sign in to add memories/);assert.doesNotMatch(a.main.innerHTML,/id="memory-form"/);
 });

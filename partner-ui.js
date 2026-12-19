@@ -68,7 +68,7 @@ async function acknowledgeViewedMatches(){
     applyPartner(result);
     saved=keys.every(k=>!result.newMatchKeys.includes(k));
   }catch(e){
-    if(activeCloud(g,identity)&&e.status===403){partnerState=null;newMatchVisit=null;render()}
+    if(activeCloud(g,identity)&&e.status===403){resetMemories();partnerState=null;newMatchVisit=null;render()}
     // If offline, keep the unread badge and retry at the next refresh.
   }finally{
     if(activeCloud(g,identity)){partnerBusy=false;if(saved)void acknowledgeViewedMatches()}
@@ -97,12 +97,12 @@ function partnerMatches(){
   renderedMatchKeys=new Set(matches.filter(definiteMatch).map(m=>m.key));
   return '<div class="stack">'+title('Your matches','Find names you both love.')+[['love','♥','Mutual loves'],['match','♡','Matches'],['potential','?','Potential matches']].map(([k,s,t])=>{const rows=matches.filter(m=>m.category===k);return '<section class="panel stack"><h3>'+s+' '+t+' · '+rows.length+'</h3>'+(rows.length?rows.map(matchListRow).join(''):'<p class="sub">No names in this category yet.</p>')+'</section>'}).join('')+'<a class="primary" href="#shared-shortlist">Our shared shortlist</a><p class="sub">Matches update automatically while you are connected.</p></div>';
 }
-function partnerSafeRender(){const active=document.activeElement;return !document.querySelector('#partner-baby[data-dirty="true"],#partner-invite[data-dirty="true"],#partner-accept[data-dirty="true"],#partner-shortlist-add[data-dirty="true"]')&&!(main.contains(active)&&/^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName))&&!document.querySelector('.namecard.dragging,.namecard.leaving')}
+function partnerSafeRender(){const active=document.activeElement;return !document.querySelector('#partner-baby[data-dirty="true"],#partner-invite[data-dirty="true"],#partner-accept[data-dirty="true"],#partner-shortlist-add[data-dirty="true"],#memory-form[data-dirty="true"]')&&!(main.contains(active)&&/^(INPUT|SELECT|TEXTAREA)$/.test(active?.tagName))&&!document.querySelector('.namecard.dragging,.namecard.leaving')}
 function applyPartner(res,force=false){
   if(!res||typeof res.connected!=='boolean'||res.connected&&(!res.connectionId||!res.baby||!Number.isSafeInteger(res.babyRevision)||!Array.isArray(res.matches)||!Array.isArray(res.shortlist)))throw Error('Invalid partner response');
   const previous=partnerState,changed=partnerUnavailable||JSON.stringify(previous)!==JSON.stringify(res);
   const membershipChanged=previous?.connectionId!==res.connectionId;
-  if(membershipChanged){newMatchVisit=null;renderedMatchKeys=new Set();}
+  if(membershipChanged){newMatchVisit=null;renderedMatchKeys=new Set();resetMemories();}
   partnerState=res;partnerUnavailable=false;
   if(!res.invitation||membershipChanged||JSON.stringify(previous?.invitation)!==JSON.stringify(res.invitation)){partnerCode='';partnerDeliveryStatus=null;}
   normaliseGenderFilter();applyTheme();
@@ -113,7 +113,7 @@ async function refreshPartner(force=false){
   if(!force&&!partnerSafeRender())return;
   const id=cloudIdentity,g=cloudGeneration;partnerBusy=true;
   try{const res=await window.PiccinoAuth.request(id,{action:'read'},'partner');if(activeCloud(g,id)){if(!force&&!partnerSafeRender()&&partnerState?.connectionId===res.connectionId)return;applyPartner(res,force)}}
-  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){partnerState=null;partnerCode='';partnerDeliveryStatus=null;normaliseGenderFilter();applyTheme();render()}else if(changed&&['partner','home','new-matches'].includes(route())&&partnerSafeRender())render()}}
+  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){resetMemories();partnerState=null;partnerCode='';partnerDeliveryStatus=null;normaliseGenderFilter();applyTheme();render()}else if(changed&&['partner','home','new-matches'].includes(route())&&partnerSafeRender())render()}}
   finally{if(activeCloud(g,id)){partnerBusy=false;void acknowledgeViewedMatches()}}
 }
 async function mutatePartner(action,extra={}){

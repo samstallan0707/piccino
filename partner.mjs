@@ -41,6 +41,7 @@ export function matchesFor(a,b){
 const access=`c.closed_at IS NULL AND ((c.owner_id=? AND m.access_role='owner') OR (c.partner_id=? AND m.access_role='parent')) AND EXISTS(SELECT 1 FROM family_members o WHERE o.family_id=c.family_id AND o.user_id=c.owner_id AND o.access_role='owner') AND EXISTS(SELECT 1 FROM family_members p WHERE p.family_id=c.family_id AND p.user_id=c.partner_id AND p.access_role='parent')`;
 const scope=`SELECT c.family_id,c.baby_id FROM partner_connections c JOIN family_members m ON m.family_id=c.family_id AND m.user_id=? WHERE ${access}`;
 const scopeArgs=id=>[id,id,id];
+export {scope as activePartnerScope,scopeArgs as activePartnerScopeArgs};
 const confirmedMatch=m=>m.category==='match'||m.category==='love';
 async function unreadMatchKeys(db,id,connection,matches){
   // Receipt data is scoped to the authenticated parent, never the other parent.
