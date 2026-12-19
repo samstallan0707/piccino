@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
 const sources=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
-function mockApp(onboarded=true){
+function mockApp(onboarded=true,brandNew=false){
   let index=0;
   const entries=[{hash:'#account',state:null}];
   const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
@@ -29,7 +29,7 @@ function mockApp(onboarded=true){
   const window={history,location,document,PICCINO_NAMES:[],scrollTo(){},
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
-      request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
+      request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
   const sandbox={...window,navigator:{},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
   // Classic browser scripts share a single global object. Mocking window separately
@@ -82,4 +82,16 @@ test('search uses selected filters and its text survives visiting a name detail'
   a.run("searchDraft='amel';searchResults()");assert.match(a.results.innerHTML,/Amelia/);
   a.link('name-detail?name=seed%3Aamelia');a.clickBack();assert.match(a.main.innerHTML,/value="amel"/);
   a.run("state.filters=sanitiseNameFilters({letter:'Z'});searchResults()");assert.match(a.results.innerHTML,/No names found/);
+});
+
+test('newly verified account with no cloud workspace starts personal information without inheriting test data',async()=>{
+  const a=mockApp(false,true);
+  await a.run('changeSession(null)');
+  assert.match(a.main.innerHTML,/Create an account/);
+  await a.signIn();
+  assert.equal(a.location.hash,'#onboarding');
+  assert.match(a.main.innerHTML,/STEP 1 OF 3/);
+  assert.equal(a.run('state.profile.first'),'');
+  assert.equal(a.run('Object.keys(state.votes).length'),0);
+  assert.equal(a.run('cloudRevision'),0);
 });
