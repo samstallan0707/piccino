@@ -84,3 +84,10 @@ test('calendar requests use authenticated same-origin POST and are never cached'
   const [url,options]=a.fetches.at(-1);
   assert.equal(url,'/api/calendar');assert.equal(options.method,'POST');assert.equal(options.headers.Authorization,'Bearer session-token');assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');assert.deepEqual(JSON.parse(options.body),{action:'list'});
 });
+
+test('preparation requests are authenticated same-origin POSTs and not cached',async()=>{
+  const a=await setup({active:true});
+  await a.auth.request(a.identity,{action:'summary'},'preparation');
+  const [url,options]=a.fetches.at(-1);
+  assert.equal(url,'/api/preparation');assert.equal(options.method,'POST');assert.equal(options.headers.Authorization,'Bearer session-token');assert.equal(options.cache,'no-store');assert.equal(options.credentials,'same-origin');assert.deepEqual(JSON.parse(options.body),{action:'summary'});
+});

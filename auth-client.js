@@ -81,7 +81,7 @@ window.PiccinoAuth=(function(){
     const token=await clerk.session.getToken();
     if(!token||!same(identity))throw Error('Session changed');
     const multipart=typeof FormData!=='undefined'&&body instanceof FormData;
-    const path=endpoint==='calendar'?'/api/calendar':endpoint==='memories'?'/api/memories':endpoint==='partner'?'/api/partner':'/api/workspace';
+    const path=endpoint==='preparation'?'/api/preparation':endpoint==='calendar'?'/api/calendar':endpoint==='memories'?'/api/memories':endpoint==='partner'?'/api/partner':'/api/workspace';
     const response=await fetch(path,{method:'POST',headers:{Authorization:'Bearer '+token,...(multipart?{}:{'Content-Type':'application/json'})},body:multipart?body:JSON.stringify(body),cache:'no-store',credentials:'same-origin'});
     const data=response.ok&&endpoint==='memories'&&body.action==='photo'?await response.blob():await response.json();
     if(!same(identity))throw Error('Session changed');

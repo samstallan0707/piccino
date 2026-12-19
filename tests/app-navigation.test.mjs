@@ -4,8 +4,8 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
-const sources=['name-tools.js','discovery-ui.js','memories-ui.js','calendar-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
-function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null,memoryApi=null,calendarApi=null}={}){
+const sources=['name-tools.js','discovery-ui.js','memories-ui.js','calendar-ui.js','preparation-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
+function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null,memoryApi=null,calendarApi=null,prepApi=null}={}){
   let index=0;
   const entries=[{hash:initialHash,state:null}];
   const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
@@ -29,8 +29,8 @@ function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionDa
   const window={history,location,document,PICCINO_NAMES:[],scrollTo(){},
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
-      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):kind==='calendar'?(calendarApi?calendarApi(body):{connectionId:null,events:[]}):kind==='memories'?(memoryApi?memoryApi(body):{connectionId:null,entries:[]}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
-  const sandbox={...window,navigator:{},sessionStorage:{getItem:k=>sessionData.get(k)||null,setItem:(k,v)=>sessionData.set(k,v),removeItem:k=>sessionData.delete(k)},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
+      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):kind==='preparation'?(prepApi?prepApi(body):body.action==='summary'?{total:0,done:0}:{connectionId:null,lists:[]}):kind==='calendar'?(calendarApi?calendarApi(body):{connectionId:null,events:[]}):kind==='memories'?(memoryApi?memoryApi(body):{connectionId:null,entries:[]}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
+  const sandbox={...window,navigator:{},sessionStorage:{getItem:k=>sessionData.get(k)||null,setItem:(k,v)=>sessionData.set(k,v),removeItem:k=>sessionData.delete(k)},URL,URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
   // Classic browser scripts share a single global object. Mocking window separately
   // hides collisions with native properties such as window.history.
@@ -332,4 +332,39 @@ test('calendar clears cached shared details after disconnect, and a missing migr
   await b.signIn();b.link('calendar');await new Promise(setImmediate);
   assert.match(b.main.innerHTML,/Calendar unavailable|database migration/);
   b.link('names');assert.match(b.main.innerHTML,/Baby names/);
+});
+
+test('preparation shows starter/custom lists, section filters, assignment details and exact shopping totals',async()=>{
+  const family={connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Unknown',nickname:'',surname:'',pregnancyDue:''},matches:[],shortlist:[],newMatchKeys:[]};
+  const item=(overrides={})=>({id:'i1',title:'Test item',section:'Mum',done:false,quantity:1,estimate:null,actual:null,url:'',notes:'',due:'',assignee:'none',revision:1,...overrides});
+  const lists=[
+    {id:'bag',title:'Hospital bag',kind:'hospital',owned:true,visibility:'shared',sharedWithCurrent:true,revision:1,items:[item({title:'Mum clothes',done:true}),item({id:'i2',title:'Baby clothes',section:'Baby',assignee:'partner'})]},
+    {id:'shop',title:'Baby shopping',kind:'shopping',owned:false,visibility:'shared',sharedWithCurrent:true,revision:1,items:[item({title:'Sleepsuits',section:'Clothing',quantity:3,estimate:199,actual:150,done:true,url:'https://example.com/product',notes:'<script>synthetic</script>',due:'2027-02-01',assignee:'me'})]},
+    {id:'custom',title:'Our custom list',kind:'custom',owned:true,visibility:'private',sharedWithCurrent:false,revision:1,items:[]}
+  ];
+  const a=mockApp(true,false,{partnerApi:()=>family,prepApi:b=>b.action==='summary'?{total:3,done:2}:{connectionId:'family1',lists}});
+  await a.signIn();await new Promise(setImmediate);a.run('render()');
+  assert.match(a.main.innerHTML,/2 of 3 preparations complete/);
+  a.link('prepare');await new Promise(setImmediate);assert.match(a.main.innerHTML,/Our custom list/);assert.match(a.main.innerHTML,/Nursery preparation/);assert.match(a.main.innerHTML,/2 of 3 complete/);
+  a.link('prep-list?list=bag');await new Promise(setImmediate);assert.match(a.main.innerHTML,/Mum clothes/);assert.match(a.main.innerHTML,/Baby clothes/);assert.match(a.main.innerHTML,/Assigned to your partner/);
+  a.run("prepFilter='Mum';render()");assert.match(a.main.innerHTML,/Mum clothes/);assert.doesNotMatch(a.main.innerHTML,/Baby clothes/);
+  a.link('prep-list?list=shop');await new Promise(setImmediate);assert.match(a.main.innerHTML,/£5\.97/);assert.match(a.main.innerHTML,/£4\.50/);assert.match(a.main.innerHTML,/Product link/);assert.match(a.main.innerHTML,/calendar\?date=2027-02-01/);assert.match(a.main.innerHTML,/&lt;script&gt;synthetic/);assert.doesNotMatch(a.main.innerHTML,/<script>synthetic/);
+  a.link('prep-settings?list=shop');assert.match(a.main.innerHTML,/only its creator can change sharing/);assert.doesNotMatch(a.main.innerHTML,/Remove entire checklist/);
+  a.link('prep-item?list=shop&item=i1');assert.match(a.main.innerHTML,/name="quantity"[^>]*value="3"/);assert.match(a.main.innerHTML,/name="estimate"[^>]*value="1\.99"/);assert.match(a.main.innerHTML,/Both of us/);
+  a.link('prep-new?kind=custom');assert.match(a.main.innerHTML,/value="private" checked/);assert.match(a.main.innerHTML,/Me and my partner/);
+  assert.equal(a.run("prepToPence('1.99')"),199);assert.equal(a.run("prepToPence('0')"),0);assert.equal(a.run("prepToPence('')"),null);assert.throws(()=>a.run("prepToPence('1.999')"));
+  assert.equal(a.run("prepSafeURL('javascript:alert(1)')"),'');
+  await a.run('changeSession(null)');assert.equal(a.run('prepStore'),null);assert.equal(a.run('prepSummary'),null);assert.doesNotMatch(a.main.innerHTML,/Mum clothes|synthetic/);
+});
+test('preparation clears shared checklist on disconnection and keeps the rest of Piccino usable on migration failure',async()=>{
+  let connected=true;
+  const partner=()=>connected?{connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Unknown',nickname:'',surname:'',pregnancyDue:''},matches:[],shortlist:[],newMatchKeys:[]}:{connected:false};
+  const l={id:'list1',kind:'tasks',title:'Shared tasks',owned:false,visibility:'shared',sharedWithCurrent:true,revision:1,items:[{id:'i1',title:'Shared synthetic task',section:'',done:false,quantity:1,estimate:null,actual:null,url:'',notes:'Test note',due:'',assignee:'none',revision:1}]};
+  const a=mockApp(true,false,{partnerApi:partner,prepApi:b=>b.action==='summary'?{total:connected?1:0,done:0}:{connectionId:connected?'family1':null,lists:connected?[l]:[]}});
+  await a.signIn();a.link('prep-list?list=list1');await new Promise(setImmediate);assert.match(a.main.innerHTML,/Shared synthetic task/);
+  connected=false;await a.run('refreshPartner(true)');await new Promise(setImmediate);assert.doesNotMatch(a.main.innerHTML,/Shared synthetic task|Test note/);
+  const b=mockApp(true,false,{prepApi:()=>{const e=Error('missing migration');e.status=503;throw e}});
+  await b.signIn();b.link('prepare');await new Promise(setImmediate);assert.match(b.main.innerHTML,/Preparation unavailable|database migration/);
+  b.link('calendar');await new Promise(setImmediate);assert.match(b.main.innerHTML,/Our calendar/);
+  b.link('memories');await new Promise(setImmediate);assert.match(b.main.innerHTML,/Our memories/);
 });

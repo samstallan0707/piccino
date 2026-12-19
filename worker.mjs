@@ -3,6 +3,7 @@ import { validateState, readBody, getWorkspace, putWorkspace } from './workspace
 import { partnerRequest, PartnerError } from './partner.mjs';
 import {memoryRequest, MemoryError} from './memories.mjs';
 import {calendarRequest, CalendarError} from './calendar.mjs';
+import {preparationRequest, PreparationError} from './preparation.mjs';
 import { createInviteMailer } from './invite-email.mjs';
 
 const origin = 'https://piccino.co.uk';
@@ -46,6 +47,10 @@ async function account(request, env, workspace=false) {
       try{const result=await memoryRequest(env.DB,env.MEMORIES,record.id,request);return result instanceof Response?result:json(result)}
       catch(e){if(e instanceof MemoryError)return json({error:e.message},e.status);return json({error:'Memories unavailable. Check the database migration and private storage binding.'},503)}
     }
+    if(workspace==='preparation'){
+      let body;try{body=await readBody(request)}catch{return json({error:'Invalid preparation request'},400)}
+      try{return json(await preparationRequest(env.DB,record.id,body))}catch(e){if(e instanceof PreparationError)return json({error:e.message},e.status);return json({error:'Preparation unavailable. Check the database migration.'},503)}
+    }
     if(workspace==='calendar'){
       let body;try{body=await readBody(request)}catch{return json({error:'Invalid calendar request'},400)}
       try{return json(await calendarRequest(env.DB,record.id,body))}catch(e){if(e instanceof CalendarError)return json({error:e.message},e.status);return json({error:'Calendar unavailable. Check the database migration.'},503)}
@@ -85,6 +90,7 @@ export default {
     if(path==='/api/partner')return account(request,env,'partner');
     if(path==='/api/memories')return account(request,env,'memories');
     if(path==='/api/calendar')return account(request,env,'calendar');
+    if(path==='/api/preparation')return account(request,env,'preparation');
     if(path==='/api'||path.startsWith('/api/'))return json({error:'Not found'},404);
     return env.ASSETS.fetch(request);
   }
