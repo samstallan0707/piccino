@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
 const sources=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
-function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map()}={}){
+function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map(),partnerApi=null}={}){
   let index=0;
   const entries=[{hash:initialHash,state:null}];
   const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
@@ -29,7 +29,7 @@ function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionDa
   const window={history,location,document,PICCINO_NAMES:[],scrollTo(){},
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
-      request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
+      request:async(_id,body,kind)=>kind==='partner'?(partnerApi?partnerApi(body):{connected:false,invitation:null}):brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
   const sandbox={...window,navigator:{},sessionStorage:{getItem:k=>sessionData.get(k)||null,setItem:(k,v)=>sessionData.set(k,v),removeItem:k=>sessionData.delete(k)},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
   // Classic browser scripts share a single global object. Mocking window separately
@@ -169,4 +169,62 @@ test('shared due date still controls the tracker and image week',async()=>{
   a.link('pregnancy');
   assert.match(a.main.innerHTML,/This due date is shared with your partner/);
   assert.ok(a.main.innerHTML.includes(a.run('pregnancyArt('+week+')')));
+});
+
+const exampleMatch=(name,you,partner)=>({key:name.toLowerCase(),name,you,partner,category:you==='maybe'||partner==='maybe'?'potential':you==='love'&&partner==='love'?'love':'match',gender:'Girl'});
+test('Home replaces the Baby names tile only for unseen definite matches; opening the screen captures exactly those names',async()=>{
+  const matches=[exampleMatch('Ruby','like','like'),exampleMatch('Scarlett','love','love'),exampleMatch('Daisy','love','like'),exampleMatch('Jasmine','like','love'),exampleMatch('Sophia','love','like'),exampleMatch('Elodie','like','love'),exampleMatch('MaybeName','like','maybe')];
+  let unread=['sophia','elodie'];const writes=[];
+  const partnerApi=body=>{
+    if(body.action==='matches-seen'){writes.push(body);unread=unread.filter(k=>!body.keys.includes(k))}
+    return {connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Girl',nickname:'',surname:'',pregnancyDue:''},matches,shortlist:[],newMatchKeys:[...unread]};
+  };
+  const a=mockApp(true,false,{partnerApi});await a.signIn();
+  assert.match(a.main.innerHTML,/You have 2 new matches!/);
+  assert.match(a.main.innerHTML,/class="tile new-match-tile" href="#new-matches"/);
+  assert.doesNotMatch(a.main.innerHTML,/<b>Baby names<\/b>/);
+  assert.equal(writes.length,0);
+  a.link('new-matches');
+  assert.match(a.main.innerHTML,/<b>Sophia<\/b>/);
+  assert.match(a.main.innerHTML,/<b>Elodie<\/b>/);
+  assert.doesNotMatch(a.main.innerHTML,/<b>(Ruby|Scarlett|Daisy|Jasmine|MaybeName)<\/b>/);
+  assert.match(a.main.innerHTML,/href="#matches">See all matches/);
+  await new Promise(setImmediate);
+  assert.deepEqual([...writes[0].keys].sort(),['elodie','sophia']);
+  assert.equal(writes[0].connectionId,'family1');
+  // Acknowledging while the screen is open must not make the names disappear.
+  assert.match(a.main.innerHTML,/<b>Sophia<\/b>/);
+  a.link('matches');await new Promise(setImmediate);
+  for(const m of matches)assert.ok(a.main.innerHTML.includes('<b>'+m.name+'</b>'),m.name);
+  assert.match(a.main.innerHTML,/Potential matches/);
+  a.link('home');await new Promise(setImmediate);
+  assert.match(a.main.innerHTML,/<b>Baby names<\/b>/);
+  assert.doesNotMatch(a.main.innerHTML,/See your new matches/);
+  matches.push(exampleMatch('AnotherName','like','like'));unread=['anothername'];
+  await a.run('refreshPartner(true)');
+  assert.match(a.main.innerHTML,/You have 1 new match!/);
+  a.link('new-matches');
+  assert.match(a.main.innerHTML,/<b>AnotherName<\/b>/);
+  assert.doesNotMatch(a.main.innerHTML,/<b>Sophia<\/b>/);
+  await new Promise(setImmediate);
+  await a.run('changeSession(null)');
+  assert.equal(a.run('newMatchVisit'),null);
+  assert.doesNotMatch(a.main.innerHTML,/AnotherName|new match!/);
+});
+
+test('visiting the full list acknowledges displayed definite matches, not potential or hidden names',async()=>{
+  const matches=[exampleMatch('Sophia','love','like'),exampleMatch('MaybeName','love','maybe'),{...exampleMatch('Archie','like','like'),gender:'Boy'}];
+  let unread=['sophia','archie'];const writes=[];
+  const a=mockApp(true,false,{partnerApi:body=>{
+    if(body.action==='matches-seen'){writes.push(body);unread=unread.filter(k=>!body.keys.includes(k))}
+    return {connected:true,connectionId:'family1',babyRevision:1,baby:{babySex:'Girl',nickname:'',surname:'',pregnancyDue:''},matches,shortlist:[],newMatchKeys:unread};
+  }});
+  await a.signIn();
+  assert.match(a.main.innerHTML,/You have 1 new match!/);
+  a.link('matches');await new Promise(setImmediate);
+  assert.deepEqual([...writes[0].keys],['sophia']);
+  assert.match(a.main.innerHTML,/MaybeName/);
+  assert.doesNotMatch(a.main.innerHTML,/Archie/);
+  a.link('home');await new Promise(setImmediate);
+  assert.doesNotMatch(a.main.innerHTML,/See your new matches/);
 });

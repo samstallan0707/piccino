@@ -41,6 +41,18 @@ export function matchesFor(a,b){
 const access=`c.closed_at IS NULL AND ((c.owner_id=? AND m.access_role='owner') OR (c.partner_id=? AND m.access_role='parent')) AND EXISTS(SELECT 1 FROM family_members o WHERE o.family_id=c.family_id AND o.user_id=c.owner_id AND o.access_role='owner') AND EXISTS(SELECT 1 FROM family_members p WHERE p.family_id=c.family_id AND p.user_id=c.partner_id AND p.access_role='parent')`;
 const scope=`SELECT c.family_id,c.baby_id FROM partner_connections c JOIN family_members m ON m.family_id=c.family_id AND m.user_id=? WHERE ${access}`;
 const scopeArgs=id=>[id,id,id];
+const confirmedMatch=m=>m.category==='match'||m.category==='love';
+async function unreadMatchKeys(db,id,connection,matches){
+  // Receipt data is scoped to the authenticated parent, never the other parent.
+  // An unapplied additive migration must not take the existing matching service down.
+  try{
+    const row=await db.prepare(`SELECT COALESCE(json_group_array(name_key),'[]') AS seen_json
+      FROM match_read_receipts WHERE family_id=? AND user_id=? AND family_id IN (SELECT family_id FROM (${scope}))`).bind(connection,id,...scopeArgs(id)).first();
+    const seen=new Set(JSON.parse(row.seen_json));
+    return matches.filter(m=>confirmedMatch(m)&&!seen.has(m.key)).map(m=>m.key);
+  }catch(e){if(/no such table.*match_read_receipts/i.test(String(e)))return null;throw e}
+}
+
 async function snapshot(db,id){
   const row=await db.prepare(`SELECT c.family_id,c.baby_revision,b.nickname,b.surname,b.sex,b.due_date,b.first_baby,
       own.state_json AS own_json,other.state_json AS other_json,
@@ -55,7 +67,8 @@ async function snapshot(db,id){
     const invite=await db.prepare("SELECT invited_email,expires_at FROM partner_invites WHERE inviter_id=? AND expires_at>CURRENT_TIMESTAMP").bind(id).first();
     return {connected:false,invitation:invite?{email:invite.invited_email,expiresAt:invite.expires_at}:null};
   }
-  return {connected:true,connectionId:row.family_id,babyRevision:row.baby_revision,baby:{nickname:row.nickname,surname:row.surname,babySex:row.sex,pregnancyDue:row.due_date||'',firstBaby:row.first_baby},matches:matchesFor(row.own_json,row.other_json),shortlist:JSON.parse(row.shortlist_json).sort((a,b)=>a.name.localeCompare(b.name,'en-GB'))};
+  const matches=matchesFor(row.own_json,row.other_json);
+  return {connected:true,connectionId:row.family_id,babyRevision:row.baby_revision,baby:{nickname:row.nickname,surname:row.surname,babySex:row.sex,pregnancyDue:row.due_date||'',firstBaby:row.first_baby},matches, newMatchKeys:await unreadMatchKeys(db,id,row.family_id,matches),shortlist:JSON.parse(row.shortlist_json).sort((a,b)=>a.name.localeCompare(b.name,'en-GB'))};
 }
 async function digest(token){const buffer=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));return [...new Uint8Array(buffer)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 function newToken(){return [...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('')}
@@ -110,6 +123,22 @@ export async function partnerRequest(db,id,body,getUser,sendInvite){
   // Explicit connection ID makes stale screens unable to mutate a later relationship.
   if(!text(body.connectionId,80)||!body.connectionId)bad();
   const connection=body.connectionId;
+  if(action==='matches-seen'){
+    if(!Array.isArray(body.keys)||body.keys.length<1||body.keys.length>1000||!body.keys.every(k=>text(k,180)&&k.length>0))bad('Invalid match receipts.');
+    const current=await snapshot(db,id);
+    if(!current.connected||current.connectionId!==connection)denied();
+    if(current.newMatchKeys===null)throw new PartnerError(503,'New match alerts are not available yet.');
+    // Only currently confirmed matches can be acknowledged. No user-supplied
+    // identity, family scope, potential vote, or unmatched name is written.
+    const allowed=new Set(current.matches.filter(confirmedMatch).map(m=>m.key));
+    const keys=[...new Set(body.keys)].filter(k=>allowed.has(k));
+    if(keys.length)await db.prepare(`INSERT INTO match_read_receipts(family_id,user_id,name_key)
+      SELECT a.family_id,?,j.value FROM (${scope}) a CROSS JOIN json_each(?) j WHERE a.family_id=?
+      ON CONFLICT(family_id,user_id,name_key) DO NOTHING`).bind(id,...scopeArgs(id),JSON.stringify(keys),connection).run();
+    const updated=await snapshot(db,id);
+    if(!updated.connected||updated.connectionId!==connection)denied();
+    return updated;
+  }
   if(action==='disconnect'){
     const row=await db.prepare(`UPDATE partner_connections SET closed_at=CURRENT_TIMESTAMP WHERE family_id=? AND family_id IN (SELECT family_id FROM (${scope})) RETURNING family_id`).bind(connection,...scopeArgs(id)).first();
     if(!row)denied();return {connected:false,invitation:null};

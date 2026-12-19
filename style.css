@@ -117,3 +117,12 @@ nav a span{padding:3px 10px}
 .compare-history .rank-table th,.compare-history .rank-table td{padding:6px 2px}
 .compare-history .sub{font-size:12px}.compare-history{min-width:0}
 @media(max-width:400px){.compare{grid-template-columns:1fr}.comparison-row .listitem{gap:5px}}
+
+/* Unread mutual positive matches — visible without scrolling on Home. */
+.new-match-home{display:flex;align-items:center;gap:15px;padding:17px 15px;border:2px solid #e8a6b9;border-radius:22px;background:linear-gradient(125deg,#fff4f7,#fbe0e9);color:#70334c;box-shadow:0 5px 15px #bd527c20}
+.new-match-home>div{flex:1;min-width:0}.new-match-home h2{font-size:clamp(19px,5vw,24px);font-weight:900;line-height:1.15}.new-match-home p{font-size:14px;margin-top:4px;font-weight:800}
+.new-match-heart{display:grid;place-items:center;flex:none;background:#fff;color:#b94d73;width:52px;height:52px;border-radius:18px;font-size:29px;box-shadow:0 2px 8px #bd527c16}
+.new-match-chevron{font-size:30px;line-height:1;color:#9c4061}
+.tile.new-match-tile{border:2px solid #e8a6b9;background:#fce6ed;color:#70334c}.new-match-tile .symbol{color:#b94d73}.new-match-tile small{font-weight:800}
+.new-match-heading{background:linear-gradient(135deg,#fff2f6,#f9dce7);border:1px solid #edbdce;border-radius:22px;text-align:center;padding:22px 14px;color:#70334c;display:grid;gap:6px;justify-items:center}
+.new-match-heading span{font-size:40px;line-height:1;color:#b94d73}
