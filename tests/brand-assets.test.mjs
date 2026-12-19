@@ -29,3 +29,8 @@ test('manifest includes standard and maskable installed icons without changing a
   assert.equal((text('app.js').match(/brand-mark--welcome/g)||[]).length,2);
   assert.match(text('style.css'),/mask:url\("\.\/brand-mark\.png"\)/);
 });
+
+test('every precached static file exists in the repository',()=>{
+  const sw=text('sw.js'),assets=sw.match(/const ASSETS=\[([^\]]+)\]/)[1].match(/'([^']+)'/g).map(a=>a.slice(1,-1));
+  for(const path of assets)if(path!=='./')assert.ok(file(path.slice(2)).length>0,path);
+});

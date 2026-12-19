@@ -5,9 +5,9 @@ import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
 const sources=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
-function mockApp(onboarded=true,brandNew=false){
+function mockApp(onboarded=true,brandNew=false,{initialHash="#account",sessionData=new Map()}={}){
   let index=0;
-  const entries=[{hash:'#account',state:null}];
+  const entries=[{hash:initialHash,state:null}];
   const location={get hash(){return entries[index].hash},get href(){return 'https://piccino.test/'+entries[index].hash}};
   const hash=url=>url?.includes('#')?'#'+url.split('#').slice(1).join('#'):location.hash;
   const windowListeners={};
@@ -30,7 +30,7 @@ function mockApp(onboarded=true,brandNew=false){
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
       request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:brandNew?{revision:0,data:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
-  const sandbox={...window,navigator:{},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
+  const sandbox={...window,navigator:{},sessionStorage:{getItem:k=>sessionData.get(k)||null,setItem:(k,v)=>sessionData.set(k,v),removeItem:k=>sessionData.delete(k)},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
     console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
   // Classic browser scripts share a single global object. Mocking window separately
   // hides collisions with native properties such as window.history.
@@ -94,4 +94,40 @@ test('newly verified account with no cloud workspace starts personal information
   assert.equal(a.run('state.profile.first'),'');
   assert.equal(a.run('Object.keys(state.votes).length'),0);
   assert.equal(a.run('cloudRevision'),0);
+});
+
+test('email link is scrubbed before auth and survives a full-page sign-in return in the same tab',async()=>{
+  const code='a'.repeat(64),sessionData=new Map();
+  const a=mockApp(true,false,{initialHash:'#invite='+code,sessionData});
+  assert.equal(a.location.hash,'#partner');
+  await a.run('changeSession(null)');
+  assert.match(a.main.innerHTML,/You’re invited to Piccino/);
+  assert.doesNotMatch(a.main.innerHTML,new RegExp(code));
+  const b=mockApp(true,false,{initialHash:'',sessionData});
+  await b.signIn();
+  assert.equal(b.location.hash,'#partner');
+  assert.match(b.main.innerHTML,/Accept invitation/);
+  assert.equal(b.run('pendingPartnerInviteCode()'),code);
+  b.run('clearIncomingPartnerInvite(); postSignInRoute()');
+  assert.equal(b.location.hash,'#home');
+  assert.equal(sessionData.size,0);
+});
+test('new account reached from email still completes personal information before invitation acceptance',async()=>{
+  const code='b'.repeat(64);
+  const a=mockApp(false,true,{initialHash:'#invite='+code});
+  await a.signIn();
+  assert.equal(a.location.hash,'#onboarding');
+  assert.match(a.main.innerHTML,/STEP 1 OF 3/);
+  a.run('state.profile.onboarded=true;postSignInRoute()');
+  assert.equal(a.location.hash,'#partner');
+  assert.match(a.main.innerHTML,/Accept invitation/);
+  assert.equal(a.run('pendingPartnerInviteCode()'),code);
+  assert.equal(a.run('Object.keys(state.votes).length'),0);
+});
+test('email fragment never authenticates a signed-out visitor',async()=>{
+  const a=mockApp(true,false,{initialHash:'#invite='+'c'.repeat(64)});
+  await a.run('changeSession(null)');
+  assert.equal(a.run('cloudReady()'),false);
+  assert.doesNotMatch(a.main.innerHTML,/Accept invitation/);
+  assert.match(a.main.innerHTML,/Create an account/);
 });

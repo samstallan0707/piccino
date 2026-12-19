@@ -1,3 +1,30 @@
+// An incoming link contains a bearer code in its fragment (not a URL query).
+// Keep it only in this tab through Clerk's full-document return and scrub the
+// fragment before loading the auth SDK. Server verification is still required.
+const incomingInviteKey='piccino.pending-invitation.v1';
+let incomingInvite=null;
+function pendingPartnerInviteCode(){
+  if(!incomingInvite){try{incomingInvite=JSON.parse(sessionStorage.getItem(incomingInviteKey)||'null')}catch{}}
+  if(incomingInvite&&typeof incomingInvite.code==='string'&&/^[a-f0-9]{64}$/.test(incomingInvite.code)&&Number.isFinite(incomingInvite.until)&&incomingInvite.until>Date.now()&&incomingInvite.until<=Date.now()+48*3600000)return incomingInvite.code;
+  if(incomingInvite)clearIncomingPartnerInvite();
+  return '';
+}
+function clearIncomingPartnerInvite(){
+  incomingInvite=null;
+  try{sessionStorage.removeItem(incomingInviteKey)}catch{}
+}
+function captureIncomingPartnerInvite(){
+  const match=location.hash.match(/^#invite=([a-f0-9]{64})$/i);
+  if(!match)return false;
+  incomingInvite={code:match[1].toLowerCase(),until:Date.now()+48*3600000};
+  try{sessionStorage.setItem(incomingInviteKey,JSON.stringify(incomingInvite))}catch{}
+  window.history.replaceState(window.history.state,'','#partner');
+  return true;
+}
+function partnerInviteLink(code){return 'https://piccino.co.uk/#invite='+code}
+function inviteDeliveryMessage(status){
+  return ({submitted:'Invitation submitted to our email service. Inbox delivery is not confirmed yet. Your partner can also use the link below.',not_configured:'The email service has not been configured yet. Your invitation is ready; share the link or code privately.',unavailable:'Email delivery is not ready right now. Your invitation is ready; share the link or code privately.',rate_limited:'Email sending is temporarily limited. Your invitation is ready; share the link privately instead.',failed:'We could not confirm email submission. Your invitation is still valid; share the link privately or replace it later.',manual:'Your invitation is ready to share privately.'})[status]||'Your invitation is ready to share privately.';
+}
 // Family data is a separate server-authorised projection, never saved into the private workspace.
 function linked(){return partnerState?.connected===true}
 function babyDetails(){return linked()?partnerState.baby:{nickname:state.profile.nickname,surname:state.profile.surname,babySex:state.profile.babySex,firstBaby:state.profile.firstBaby,pregnancyDue:state.pregnancyDue}}
@@ -11,9 +38,11 @@ function sharedBabyFields(b){const max=new Date((civilDay(localDateString())+280
 function partnerView(){
   const intro='<p class="sub">One partner per account in this test release. Only matched ratings, shared baby details and the shared shortlist are visible to both parents. Your unmatched votes and personal shortlist stay private.</p>';
   if(!cloudReady())return '<div class="stack">'+title('Partner connection','Two accounts, one journey.')+'<a class="primary" href="#account">Sign in to connect</a>'+intro+'</div>';
-  if(linked())return '<div class="stack">'+title('Our baby','You and your partner are connected.')+'<section class="panel stack"><h2>Shared baby profile</h2><p class="sub">Both parents can edit these details. Your previous private baby details are retained separately.</p><form id="partner-baby" class="stack" data-connection="'+esc(partnerState.connectionId)+'" data-revision="'+partnerState.babyRevision+'">'+sharedBabyFields(partnerState.baby)+'<button class="primary">Update shared baby profile</button></form></section><a class="primary" href="#matches">View our matches</a><a class="secondary" href="#shared-shortlist">Our shared shortlist</a>'+intro+'<button class="secondary" data-partner-action="disconnect">Disconnect partner</button><a class="secondary" href="#profile">Back to profile</a></div>';
+  const incoming=pendingPartnerInviteCode();
+  if(incoming&&!linked())return '<div class="stack">'+title('Join your partner','Every little beginning is better together.')+'<section class="panel stack"><h2>You’re invited ♡</h2><p>Connect your account to share baby details, mutual name matches and a shared shortlist. Your private choices remain yours.</p><p class="sub">Make sure you are signed in with the email address that received the invitation.</p><form id="partner-accept" class="stack"><input type="hidden" name="code" value="'+esc(incoming)+'"><button class="primary">Accept invitation</button></form><button class="secondary" data-partner-action="dismiss-incoming">Not now</button><button class="secondary" data-cloud-action="signout">Sign out and reopen your invitation with a different account</button></section>'+intro+'</div>';
+  if(linked())return '<div class="stack">'+title('Our baby','You and your partner are connected.')+(incoming?'<div class="notice">You are already connected to a partner. Disconnect only if you intend to end that connection.<button class="secondary" data-partner-action="dismiss-incoming">Dismiss invitation</button></div>':'')+'<section class="panel stack"><h2>Shared baby profile</h2><p class="sub">Both parents can edit these details. Your previous private baby details are retained separately.</p><form id="partner-baby" class="stack" data-connection="'+esc(partnerState.connectionId)+'" data-revision="'+partnerState.babyRevision+'">'+sharedBabyFields(partnerState.baby)+'<button class="primary">Update shared baby profile</button></form></section><a class="primary" href="#matches">View our matches</a><a class="secondary" href="#shared-shortlist">Our shared shortlist</a>'+intro+'<button class="secondary" data-partner-action="disconnect">Disconnect partner</button><a class="secondary" href="#profile">Back to profile</a></div>';
   const pending=partnerState?.invitation;
-  return '<div class="stack">'+title('Partner connection','Invite your partner to share your baby’s journey.')+(partnerUnavailable?'<div class="notice">Partner service unavailable. Check your connection or ask the app administrator to complete the database migration.</div>':'')+'<section class="panel stack"><h2>Invite your partner</h2><p>Enter the email address your partner will verify with Piccino. Copy the invitation code and send it to them privately. It expires after 48 hours.</p>'+(pending?'<p class="sub">Pending invitation to '+esc(pending.email)+' · expires '+esc(pending.expiresAt)+' UTC</p><button class="secondary" data-partner-action="revoke">Revoke invitation</button>':'')+(partnerCode?'<label class="field">Invitation code<input id="partner-code" readonly value="'+esc(partnerCode)+'"></label><button class="secondary" data-partner-action="copy">Copy invitation code</button>':'')+'<form id="partner-invite" class="stack"><label class="field">Partner’s email<input type="email" name="email" maxlength="254" required></label><button class="primary">'+(pending?'Replace invitation':'Create invitation')+'</button></form></section><section class="panel stack"><h2>Already invited?</h2><p class="sub">Sign in with the invited verified email. The inviter’s saved baby profile becomes the shared profile; your existing private profile and names are kept.</p><form id="partner-accept" class="stack"><label class="field">Invitation code<input name="code" maxlength="64" autocomplete="off" spellcheck="false" required></label><button class="primary">Accept invitation</button></form></section>'+intro+'<a class="secondary" href="#profile">Back to profile</a></div>';
+  return '<div class="stack">'+title('Partner connection','Invite your partner to share your baby’s journey.')+(partnerUnavailable?'<div class="notice">Partner service unavailable. Check your connection or ask the app administrator to complete the database migration.</div>':'')+'<section class="panel stack"><h2>Invite your partner</h2><p>Enter the email address your partner will verify with Piccino. We’ll email them an invitation to join. It expires after 48 hours.</p>'+(pending?'<p class="sub">Pending invitation to '+esc(pending.email)+' · expires '+esc(pending.expiresAt)+' UTC</p><button class="secondary" data-partner-action="revoke">Revoke invitation</button>':'')+(partnerCode?'<div class="notice" role="status">'+esc(inviteDeliveryMessage(partnerDeliveryStatus))+'</div><label class="field">Invitation link<input id="partner-link" readonly value="'+esc(partnerInviteLink(partnerCode))+'"></label><button class="secondary" data-partner-action="copy-link">Copy invitation link</button><label class="field">Invitation code<input id="partner-code" readonly value="'+esc(partnerCode)+'"></label><button class="secondary" data-partner-action="copy">Copy invitation code</button>':'')+'<form id="partner-invite" class="stack"><label class="field">Partner’s email<input type="email" name="email" maxlength="254" required></label><button class="primary">'+(pending?'Replace and email invitation':'Send email invitation')+'</button></form></section><section class="panel stack"><h2>Already invited?</h2><p class="sub">Sign in with the invited verified email. The inviter’s saved baby profile becomes the shared profile; your existing private profile and names are kept.</p><form id="partner-accept" class="stack"><label class="field">Invitation code<input name="code" maxlength="64" autocomplete="off" spellcheck="false" required></label><button class="primary">Accept invitation</button></form></section>'+intro+'<a class="secondary" href="#profile">Back to profile</a></div>';
 }
 function sharedShortlist(){
   if(!linked())return '<div class="stack">'+title('Shared shortlist','Connect your partner to share favourite names.')+partnerLink()+'</div>';
@@ -31,7 +60,7 @@ function applyPartner(res,force=false){
   const previous=partnerState,changed=JSON.stringify(previous)!==JSON.stringify(res);
   const membershipChanged=previous?.connectionId!==res.connectionId;
   partnerState=res;partnerUnavailable=false;
-  if(!res.invitation||membershipChanged)partnerCode='';
+  if(!res.invitation||membershipChanged||JSON.stringify(previous?.invitation)!==JSON.stringify(res.invitation)){partnerCode='';partnerDeliveryStatus=null;}
   normaliseGenderFilter();applyTheme();
   if(cloudReady()&&(force||membershipChanged||changed&&partnerSafeRender()&&['home','profile','partner','pregnancy','matches','shortlist','shared-shortlist','names','discover','search','history','compare','filters','name-detail','name-builder','onboarding'].includes(route())))render();
 }
@@ -40,7 +69,7 @@ async function refreshPartner(force=false){
   if(!force&&!partnerSafeRender())return;
   const id=cloudIdentity,g=cloudGeneration;partnerBusy=true;
   try{const res=await window.PiccinoAuth.request(id,{action:'read'},'partner');if(activeCloud(g,id)){if(!force&&!partnerSafeRender()&&partnerState?.connectionId===res.connectionId)return;applyPartner(res,force)}}
-  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){partnerState=null;partnerCode='';normaliseGenderFilter();applyTheme();render()}else if(changed&&route()==='partner'&&partnerSafeRender())render()}}
+  catch(e){if(activeCloud(g,id)){const changed=!partnerUnavailable;partnerUnavailable=true;if(e.status===403){partnerState=null;partnerCode='';partnerDeliveryStatus=null;normaliseGenderFilter();applyTheme();render()}else if(changed&&route()==='partner'&&partnerSafeRender())render()}}
   finally{if(activeCloud(g,id))partnerBusy=false}
 }
 async function mutatePartner(action,extra={}){
@@ -56,9 +85,9 @@ async function mutatePartner(action,extra={}){
     }
     const result=await window.PiccinoAuth.request(id,{action,...(linked()?{connectionId:partnerState.connectionId}:{}),...extra},'partner');
     if(!activeCloud(g,id))return;
-    if(action==='invite'){partnerCode=result.code;const res=await window.PiccinoAuth.request(id,{action:'read'},'partner');if(!activeCloud(g,id))return;applyPartner(res,true);toast('Invitation created. Copy the code to share privately.')}
+    if(action==='invite'){if(typeof result.code!=='string'||!/^[a-f0-9]{64}$/.test(result.code)||typeof result.expiresAt!=='string')throw Error('Invalid invitation response');applyPartner({connected:false,invitation:{email:extra.email.trim().toLowerCase(),expiresAt:result.expiresAt}});partnerCode=result.code;partnerDeliveryStatus=result.emailStatus;render();toast(result.emailStatus==='submitted'?'Invitation submitted by email.':'Invitation created — check delivery status.')}
     else if(action==='revoke'){partnerCode='';applyPartner({connected:false,invitation:null},true);toast('Invitation revoked.')}
-    else{applyPartner(result,true);toast(action==='accept'?'Partner connected.':action==='disconnect'?'Partner disconnected.':action==='baby'?'Shared baby profile updated.':action==='shortlist-add'?'Added to shared shortlist.':'Removed from shared shortlist.')}
+    else{if(action==='accept')clearIncomingPartnerInvite();applyPartner(result,true);toast(action==='accept'?'Partner connected.':action==='disconnect'?'Partner disconnected.':action==='baby'?'Shared baby profile updated.':action==='shortlist-add'?'Added to shared shortlist.':'Removed from shared shortlist.')}
   }catch(e){if(activeCloud(g,id)){toast(e.status===503?'Partner service unavailable.':e.detail||'Could not complete the partner request.');if(e.status===409||e.status===403){partnerBusy=false;await refreshPartner(true)}}}
   finally{if(activeCloud(g,id))partnerBusy=false}
 }
@@ -66,14 +95,15 @@ document.addEventListener('input',e=>{const f=e.target.form;if(f&&['partner-baby
 document.addEventListener('submit',e=>{
   const f=e.target;if(!['partner-invite','partner-accept','partner-baby','partner-shortlist-add'].includes(f.id))return;
   e.preventDefault();const d=Object.fromEntries(new FormData(f));
-  if(f.id==='partner-invite'){if(partnerState?.invitation&&!confirm('Replace the previous invitation? Its code will stop working.'))return;mutatePartner('invite',{email:d.email.trim()})}
+  if(f.id==='partner-invite'){if(partnerState?.invitation&&!confirm('Replace the previous invitation? Its code will stop working.'))return;mutatePartner('invite',{email:d.email.trim(),deliver:'email'})}
   else if(f.id==='partner-accept'){if(confirm('Link your account to this parent? Their saved baby profile becomes shared. Both parents’ private choices are retained.'))mutatePartner('accept',{code:d.code.trim()})}
   else if(f.id==='partner-baby'){if(d.pregnancyDue&&!pregnancyInfo(d.pregnancyDue)){toast('Enter a valid due date.');return}mutatePartner('baby',{connectionId:f.dataset.connection,revision:Number(f.dataset.revision),baby:d})}
   else mutatePartner('shortlist-add',{name:d.name,gender:d.gender});
 });
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-partner-action]');if(!b)return;e.preventDefault();const a=b.dataset.partnerAction;
-  if(a==='copy'){try{if(partnerCode)await navigator.clipboard.writeText(partnerCode);toast('Invitation code copied.')}catch{document.querySelector('#partner-code')?.select();toast('Select and copy the invitation code.')}return}
+  if(a==='dismiss-incoming'){clearIncomingPartnerInvite();go(linked()?'partner':'home',{root:true});return}
+  if(a==='copy'||a==='copy-link'){const isLink=a==='copy-link';try{if(partnerCode)await navigator.clipboard.writeText(isLink?partnerInviteLink(partnerCode):partnerCode);toast(isLink?'Invitation link copied.':'Invitation code copied.')}catch{document.querySelector(isLink?'#partner-link':'#partner-code')?.select();toast('Select and copy the invitation.')}return}
   if(a==='disconnect'){if(confirm('Disconnect both accounts? Shared baby details and the shared shortlist will be archived and no longer accessible to either parent. Your original private profile and choices are retained.'))mutatePartner(a)}
   else if(a==='revoke'){if(confirm('Revoke this invitation?'))mutatePartner(a)}
   else if(a==='shortlist-add')mutatePartner(a,{name:b.dataset.name,gender:b.dataset.gender});

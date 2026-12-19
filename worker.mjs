@@ -1,6 +1,7 @@
 import { createClerkClient } from '@clerk/backend';
 import { validateState, readBody, getWorkspace, putWorkspace } from './workspace.mjs';
 import { partnerRequest, PartnerError } from './partner.mjs';
+import { createInviteMailer } from './invite-email.mjs';
 
 const origin = 'https://piccino.co.uk';
 function json(body, status = 200) {
@@ -41,7 +42,7 @@ async function account(request, env, workspace=false) {
     if(!workspace)return json({status:'ok',account:'connected'});
     if(workspace==='partner'){
       let body;try{body=await readBody(request)}catch{return json({error:'Invalid partner request'},400)}
-      try{return json(await partnerRequest(env.DB,record.id,body,()=>clerk.users.getUser(auth.userId)))}catch(e){if(e instanceof PartnerError)return json({error:e.message},e.status);return json({error:'Partner service unavailable'},503)}
+      try{return json(await partnerRequest(env.DB,record.id,body,()=>clerk.users.getUser(auth.userId),createInviteMailer(env)))}catch(e){if(e instanceof PartnerError)return json({error:e.message},e.status);return json({error:'Partner service unavailable'},503)}
     }
     let body;
     try{body=await readBody(request);if(!body||!['read','write'].includes(body.action))throw Error('Invalid action');
@@ -76,3 +77,4 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
