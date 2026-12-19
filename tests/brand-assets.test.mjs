@@ -34,3 +34,18 @@ test('every precached static file exists in the repository',()=>{
   const sw=text('sw.js'),assets=sw.match(/const ASSETS=\[([^\]]+)\]/)[1].match(/'([^']+)'/g).map(a=>a.slice(1,-1));
   for(const path of assets)if(path!=='./')assert.ok(file(path.slice(2)).length>0,path);
 });
+
+test('pregnancy food sprite sheets have the expected WebP format, grid sizes and offline coverage',()=>{
+  const allow=text('.assetsignore').split(/\r?\n/),sw=text('sw.js'),css=text('style.css');
+  for(const sheet of ['early','middle','later','final']){
+    const name='preg-food-'+sheet+'.webp',webp=file(name);
+    assert.equal(webp.toString('ascii',0,4),'RIFF',name);
+    assert.equal(webp.toString('ascii',8,12),'WEBP',name);
+    assert.equal(webp.toString('ascii',12,16),'VP8X',name);
+    assert.equal(webp.readUIntLE(24,3)+1,900,name);
+    assert.equal(webp.readUIntLE(27,3)+1,sheet==='final'?1200:900,name);
+    assert.ok(allow.includes('!/'+name),name);
+    assert.ok(sw.includes("'./"+name+"'"),name);
+    assert.ok(css.includes('url("./'+name+'")'),name);
+  }
+});
