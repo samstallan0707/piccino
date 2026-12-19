@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 
-const source=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>readFileSync(new URL('../'+name,import.meta.url),'utf8')).join('\n');
+const sources=['name-tools.js','discovery-ui.js','partner-ui.js','navigation.js','app.js'].map(name=>({name,source:readFileSync(new URL('../'+name,import.meta.url),'utf8')}));
 function mockApp(onboarded=true){
   let index=0;
   const entries=[{hash:'#account',state:null}];
@@ -30,10 +30,16 @@ function mockApp(onboarded=true){
     addEventListener(type,fn){(windowListeners[type]??=[]).push(fn)},
     PiccinoAuth:{init:async()=>{},same:()=>true,available:()=>true,
       request:async(_id,body,kind)=>kind==='partner'?{connected:false,invitation:null}:{revision:1,data:{profile:{first:'Sam',onboarded},votes:{'seed:amelia':'love'},history:[]}}}};
-  const ctx=vm.createContext({window,document,location,history,navigator:{},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
-    console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true});
-  vm.runInContext(source,ctx);
+  const sandbox={...window,navigator:{},URLSearchParams,FormData:class{constructor(f){this.f=f}[Symbol.iterator](){return Object.entries(this.f.values||{})[Symbol.iterator]()}},localStorage:{getItem:()=>null},crypto:{randomUUID},
+    console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,confirm:()=>true};
+  // Classic browser scripts share a single global object. Mocking window separately
+  // hides collisions with native properties such as window.history.
+  sandbox.window=sandbox;
+  const ctx=vm.createContext(sandbox);
+  for(const {name,source} of sources)vm.runInContext(source,ctx,{filename:name});
   const run=code=>vm.runInContext(code,ctx);
+  assert.equal(run('window===globalThis'),true);
+  assert.equal(run('typeof window.history.replaceState'), 'function');
   return {main,nav,back,results,location,history,run,async signIn(){ctx.testIdentity=identity;await run('changeSession(testIdentity)')},clickBack(){back.events.click()},link(page){
     const link={target:'',hasAttribute:()=>false,getAttribute:()=> '#'+page};
     const event={target:{closest:s=>s==='a[href^="#"]'?link:null},button:0,preventDefault(){this.defaultPrevented=true}};
