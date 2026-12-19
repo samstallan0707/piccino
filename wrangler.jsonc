@@ -25,6 +25,12 @@
       "database_id": "44b47a3a-c6d6-4906-ac87-003a175cdf30"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "MEMORIES",
+      "bucket_name": "piccino-memories"
+    }
+  ],
   "observability": {
     "enabled": true
   },
