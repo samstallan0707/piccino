@@ -131,3 +131,42 @@ test('email fragment never authenticates a signed-out visitor',async()=>{
   assert.doesNotMatch(a.main.innerHTML,/Accept invitation/);
   assert.match(a.main.innerHTML,/Create an account/);
 });
+
+test('pregnancy food art is distinct for every different weekly comparison and shared by Home and tracker',async()=>{
+  const a=mockApp();await a.signIn();
+  const comparisons=JSON.parse(a.run('JSON.stringify(PREG_SIZES.map(p=>({...p,art:pregnancyArt(p.week)})))'));
+  assert.equal(comparisons.length,38);
+  const artByName=new Map(),nameByArt=new Map();
+  for(const p of comparisons){
+    assert.match(p.art,/preg-illustration preg-art-(early|middle|later|final)/);
+    if(artByName.has(p.food))assert.equal(artByName.get(p.food),p.art,p.food);
+    else{
+      assert.equal(nameByArt.has(p.art),false,p.food);
+      artByName.set(p.food,p.art);nameByArt.set(p.art,p.food);
+    }
+  }
+  assert.equal(artByName.size,37);
+  assert.notEqual(a.run('pregnancyArt(0)'),a.run('pregnancyArt(4)'));
+  a.run("state.pregnancyDue=new Date(Date.now()+14*7*86400000).toISOString().slice(0,10);render()");
+  const currentWeek=a.run('pregWeek(pregnancyInfo(babyDetails().pregnancyDue))');
+  const currentArt=a.run('pregnancyArt('+currentWeek+')');
+  assert.ok(a.main.innerHTML.includes(currentArt));
+  a.link('pregnancy');
+  assert.ok(a.main.innerHTML.includes(currentArt));
+  for(const week of [4,5,8,10,15,17,25,26,29,30,32,34,35,36,37]){
+    a.run('browsedPregWeek='+week+';render()');
+    const food=comparisons.find(p=>p.week===week);
+    assert.ok(a.main.innerHTML.includes('<h2>'+food.food+'</h2>'),food.food);
+    assert.ok(a.main.innerHTML.includes(food.art),food.food);
+  }
+  assert.equal(a.run("state.votes['seed:amelia']"),'love');
+});
+test('shared due date still controls the tracker and image week',async()=>{
+  const a=mockApp();await a.signIn();
+  a.run("partnerState={connected:true,baby:{babySex:'Unknown',nickname:'Test',pregnancyDue:new Date(Date.now()+20*7*86400000).toISOString().slice(0,10)}};render()");
+  const week=a.run('pregWeek(pregnancyInfo(babyDetails().pregnancyDue))');
+  assert.ok(a.main.innerHTML.includes(a.run('pregnancyArt('+week+')')));
+  a.link('pregnancy');
+  assert.match(a.main.innerHTML,/This due date is shared with your partner/);
+  assert.ok(a.main.innerHTML.includes(a.run('pregnancyArt('+week+')')));
+});
