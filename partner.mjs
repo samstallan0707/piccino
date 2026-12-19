@@ -64,7 +64,7 @@ async function verifiedEmails(getUser){
   if(u.banned||u.locked)denied();
   return (u.emailAddresses||[]).filter(a=>a.verification?.status==='verified').map(a=>email(a.emailAddress)).filter(Boolean);
 }
-export async function partnerRequest(db,id,body,getUser){
+export async function partnerRequest(db,id,body,getUser,sendInvite){
   if(!body||typeof body!=='object'||Array.isArray(body))bad();
   const action=body.action;
   if(action==='read')return snapshot(db,id);
@@ -79,7 +79,13 @@ export async function partnerRequest(db,id,body,getUser){
       ON CONFLICT(inviter_id) DO UPDATE SET invited_email=excluded.invited_email,token_hash=excluded.token_hash,expires_at=excluded.expires_at
       RETURNING expires_at`).bind(id,to,hash,id,id,id,id).first();
     if(!result)conflict('Complete and save your profile before inviting, or disconnect your existing partner.');
-    return {code:token,expiresAt:result.expires_at};
+    // Only the explicit email action sends mail, using the verified and
+    // persisted invitation's server-derived address/token, never client links.
+    let emailStatus='manual';
+    if(body.deliver==='email'){
+      try{emailStatus=sendInvite?await sendInvite({inviterId:id,to,code:token,hash}):'not_configured'}catch{emailStatus='failed'}
+    }
+    return {code:token,expiresAt:result.expires_at,emailStatus};
   }
   if(action==='revoke'){
     await db.prepare('DELETE FROM partner_invites WHERE inviter_id=?').bind(id).run();return {ok:true};
@@ -131,3 +137,4 @@ export async function partnerRequest(db,id,body,getUser){
   }
   bad();
 }
+
